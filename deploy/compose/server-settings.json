@@ -36,8 +36,8 @@
 
   "afk_autokick_interval": 0,
 
-  "_comment_auto_pause": "M0 keeps the world running so RCON probes never depend on pause state; spike S7 decides the final idle policy.",
-  "auto_pause": false,
+  "_comment_auto_pause": "RCON and Lua effects work while auto-paused (spike S7), so the empty server sleeps and the world stays current.",
+  "auto_pause": true,
   "auto_pause_when_players_connect": false,
   "only_admins_can_pause_the_game": true
 }

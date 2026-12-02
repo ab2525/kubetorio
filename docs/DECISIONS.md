@@ -35,10 +35,35 @@ keeps the implementation-level answers beside the code.
   `visibility.public=false`, `visibility.lan=false`,
   `require_user_verification=true`, a `game_password` (overridable with the
   `GAME_PASSWORD` environment variable), `autosave_interval=0`
-  (saves hold cluster metadata and are disposable) and `auto_pause=false`.
-  M0 keeps the world running so RCON probes do not depend on pause behavior;
-  spike S7 decides the final idle policy.
+  (saves hold cluster metadata and are disposable). M0 set `auto_pause=false`
+  so RCON probes did not depend on pause behavior; KUB-29 measured the
+  behavior and set the final idle policy to `auto_pause=true` (below).
 - **Server flags.** The image entrypoint uses `--create`, `--start-server`,
   `--mod-directory`, `--server-settings`, `--rcon-bind` and
   `--rcon-password`. The headless boot job exercises all of them on every
   change.
+
+## 2026-12-02 — KUB-29: spike S7 auto-pause
+
+- **RCON while auto-paused.** On Factorio 2.0.77, an empty server with
+  `auto_pause=true` does not set `game.tick_paused`; it stops advancing the
+  simulation between RCON commands. Each RCON command runs exactly one tick
+  and one `on_tick` call. Commands execute immediately, Lua effects apply and
+  persist across a save/restart, and `/kt-hello` answers normally. With an
+  explicit `game.tick_paused=true`, RCON commands and their effects still
+  apply, but `game.tick` and `on_tick` freeze. `game.paused` does not exist in
+  2.0.77; use `game.tick_paused`.
+- **`auto_pause` setting.** `deploy/compose/server-settings.json` sets
+  `auto_pause=true`, `auto_pause_when_players_connect=false` and
+  `only_admins_can_pause_the_game=true`. The world does not go stale while
+  empty, so the bridge keeps normal reconciliation/rendering; the server
+  sleeps between commands instead of running 60 UPS with nobody connected.
+  The headless CI job boots with this setting, so `/kt-hello` exercises
+  RCON-while-auto-paused on every change.
+- **M6 idle behavior.** On the first `player.join` after an empty period, the
+  bridge runs a mark-and-sweep resync (`resync.begin`/`resync.end`) as a
+  safety net. While auto-paused, `game.tick` and `game.ticks_played` advance
+  once per RCON command, not in wall-clock time, so TTLs, debounces and
+  timeouts that must track real time use the bridge's clock, not `game.tick`.
+  If M6 later skips rendering while empty, the first-join resync becomes
+  required rather than optional. See `docs/spikes/S7-auto-pause.md`.
