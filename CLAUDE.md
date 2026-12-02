@@ -25,6 +25,9 @@ bridge (spec §2–3).
   (`docs/decisions/0004-formatting-and-lint-gofmt-and-go-vet.md`).
 - **CI:** GitHub Actions runs build, test and lint on every pull request and
   push to main (`docs/decisions/0005-ci-github-actions-build-test-lint.md`).
+  This repository uses Git's SHA-256 object format, so the workflow sets
+  `GIT_DEFAULT_HASH=sha256` for `actions/checkout`; without it the checkout
+  initialises a SHA-1 workspace and the fetch fails.
 - **Deployment:** dev with docker compose + kind; deployment is one Helm pod
   with the headless server and bridge, RCON on loopback
   (`docs/decisions/0007-deployment-shape-compose-kind-helm.md`).
