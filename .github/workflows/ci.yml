@@ -10,10 +10,14 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        env:
+          # This repository uses Git's SHA-256 object format. Without this,
+          # checkout initialises a SHA-1 workspace and the fetch fails with
+          # "mismatched algorithms: client sha1; server sha256".
+          GIT_DEFAULT_HASH: sha256
         with:
           # Check out the PR head ref directly. Fetching GitHub's synthetic
-          # merge commit by raw SHA fails on the runner; the head ref is a
-          # normal advertised ref and is exactly the code under review.
+          # merge commit by raw SHA is not reliable on the runner.
           ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
       - uses: actions/setup-go@v5
         with:
