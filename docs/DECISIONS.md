@@ -42,3 +42,31 @@ keeps the implementation-level answers beside the code.
   `--mod-directory`, `--server-settings`, `--rcon-bind` and
   `--rcon-password`. The headless boot job exercises all of them on every
   change.
+
+## 2026-12-02 — KUB-23: spike S1 (RCON transport)
+
+Measured on the pinned 2.0.77 headless image; method and full tables are in
+[spikes/S1-rcon.md](spikes/S1-rcon.md).
+
+- **RCON size limits.** The Source RCON 4096-byte cap does not apply. An
+  inbound command packet is terminated when its total wire size reaches
+  100 MiB: the largest surviving packet length field was 100 MiB − 5
+  (104,857,595 B), while 100 MiB − 4 was refused. For `/kt-apply <payload>`
+  that leaves at most 104,857,575 B of encoded payload. Outbound `rcon.print`
+  replies survived to at least 512 MiB; no server-side reply cap was found.
+  `rcon.print` appends one trailing newline.
+- **`maxCommandBytes` default.** Keep `factorio.rcon.maxCommandBytes` at
+  **3500 bytes** of encoded `/kt-apply` payload. The old 4096 assumption was
+  wrong, but 3500 remains the policy: it fits one tick, leaves large headroom
+  and bounds head-of-line blocking and per-tick Lua work. Larger commands are
+  legal but slow (64 MiB took ~99 s to receive in the probe).
+- **Expected throughput.** Plan on **60 request/response commands/s** per RCON
+  connection: measured 59.3 commands/s for `/s1-ping` (one per 60 UPS tick,
+  mean 16.86 ms) and 59.7 commands/s with a 3500-byte payload (~209,000
+  payload B/s). Pipelined trivial commands drained at ~120,000/s with no reply
+  loss or tick stall through 1,000,000 queued, so RCON burst capacity is not
+  the bottleneck; the ack-per-command pattern and real per-command Lua work
+  are. Batch more ops per command before considering pipelining.
+- **Bridge packet limit.** `--rcon-max-packet-size` (1 MiB body plus framing)
+  is a client-side policy, not a Factorio limit. Leave it for M0; choose
+  `/kt-dump` page sizes with it in mind or raise it deliberately.
