@@ -4,6 +4,23 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-02 — KUB-25: spike S3 payload encoding
+
+- **Envelope encoding.** `helpers.decode_string` expects **zlib (RFC 1950)
+  followed by standard padded base64**, not raw DEFLATE. The probe sent a
+  sample envelope through Go `compress/zlib` + `base64.StdEncoding` and through
+  `compress/flate` + `base64.StdEncoding`: the zlib form decoded and survived
+  `helpers.json_to_table` with nested ops intact; the raw-DEFLATE form returned
+  `nil`. The reverse direction matches: `helpers.encode_string` output
+  base64-decodes to a `78 da` zlib stream that Go `compress/zlib` reads back
+  exactly, while `compress/flate` rejects it.
+- **Protocol consequence.** `internal/protocol` must compress envelope JSON
+  with `compress/zlib`, then encode with `base64.StdEncoding`; decode
+  `helpers.encode_string` payloads with `base64.StdEncoding` and `zlib.NewReader`.
+  Factorio 2.0.77 also tolerated unpadded base64, but the protocol does not rely
+  on that. Evidence and reproduction: `docs/spikes/S3-encoding.md` and
+  `test/spikes/s3-encoding.sh`.
+
 ## 2026-12-02 — KUB-22: M0 skeleton
 
 - **Factorio pin.** The headless server image installs Factorio **2.0.77** and
