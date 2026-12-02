@@ -21,8 +21,12 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# Host networking keeps RCON on loopback, exactly as in the dev compose stack.
-docker run -d --name "$CONTAINER" --network host --platform linux/amd64 \
+# Publish RCON on host loopback. This works on Linux and Docker Desktop for
+# Mac, unlike --network host (which does not reach the host loopback on Mac).
+# The server binds 0.0.0.0 inside the container; the publish keeps it local.
+docker run -d --name "$CONTAINER" --platform linux/amd64 \
+  -e RCON_BIND=0.0.0.0:27015 \
+  -p 127.0.0.1:27015:27015 \
   -v "$MOD_ZIP:/opt/factorio/mods/kubetorio_${MOD_VERSION}.zip:ro" \
   "$IMAGE" >/dev/null
 

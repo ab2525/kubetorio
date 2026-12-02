@@ -28,6 +28,7 @@ fmt:
 
 mod-zip:
 	@mkdir -p $(DIST_DIR)
+	rm -f $(MOD_ZIP)
 	cd mod && zip -qr ../$(MOD_ZIP) $(MOD_NAME) -x '*.DS_Store'
 	@echo "$(MOD_ZIP)"
 
@@ -41,6 +42,7 @@ dev: mod-zip
 	@kind get clusters 2>/dev/null | grep -qx "$(KIND_CLUSTER)" || kind create cluster --name "$(KIND_CLUSTER)"
 	kubectl --context "kind-$(KIND_CLUSTER)" apply -f test/fixtures/demo
 	KUBETORIO_MOD_VERSION="$(MOD_VERSION)" KUBETORIO_RCON_PASSWORD="$(RCON_PASSWORD)" \
+		GAME_PASSWORD="$(GAME_PASSWORD)" \
 		docker compose -f $(COMPOSE_FILE) up --build -d
 	@printf '\nKubetorio dev stack is starting.\n'
 	@printf '  Factorio: 127.0.0.1:34197 (game password: %s)\n' "$(GAME_PASSWORD)"

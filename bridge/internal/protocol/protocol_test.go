@@ -72,6 +72,12 @@ func TestParseHello(t *testing.T) {
 	if _, err := ParseHello(`{"mod":"kubetorio"}`); err == nil {
 		t.Fatal("missing protocol_version accepted")
 	}
+	if _, err := ParseHello(`{"mod":"some-other-mod","protocol_version":"1.0"}`); err == nil {
+		t.Fatal("foreign mod accepted")
+	}
+	if _, err := ParseHello(`{"protocol_version":"1.0"}`); err == nil {
+		t.Fatal("missing mod accepted")
+	}
 	if _, err := ParseHello(`not json`); err == nil {
 		t.Fatal("invalid JSON accepted")
 	}

@@ -5,7 +5,7 @@ ARG FACTORIO_VERSION=2.0.77
 ARG FACTORIO_SHA256=c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+ && apt-get install -y --no-install-recommends ca-certificates curl jq xz-utils \
  && rm -rf /var/lib/apt/lists/*
 
 RUN curl -fsSL -o /tmp/factorio-headless.tar.xz \

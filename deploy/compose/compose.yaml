@@ -12,6 +12,7 @@ services:
     environment:
       RCON_BIND: 127.0.0.1:27015
       RCON_PASSWORD: ${KUBETORIO_RCON_PASSWORD:-kubetorio}
+      GAME_PASSWORD: ${GAME_PASSWORD:-kubetorio}
     volumes:
       - ../../dist/kubetorio_${KUBETORIO_MOD_VERSION:-0.0.1}.zip:/opt/factorio/mods/kubetorio_${KUBETORIO_MOD_VERSION:-0.0.1}.zip:ro
       - factorio-saves:/opt/factorio/saves

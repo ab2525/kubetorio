@@ -22,8 +22,27 @@ const (
 	headerSize   = 8
 	paddingSize  = 2
 	minPacketLen = headerSize + paddingSize
-	maxPacketLen = 4096 + headerSize + paddingSize
+
+	// DefaultMaxPacketLen allows a 1 MiB body plus framing. The old 4096-byte
+	// cap is too small for paged world dumps; S1 will measure real limits.
+	DefaultMaxPacketLen int32 = 1024*1024 + headerSize + paddingSize
 )
+
+// Options configures a Client. Zero values use defaults.
+type Options struct {
+	Timeout      time.Duration
+	MaxPacketLen int32
+}
+
+func (o Options) withDefaults() Options {
+	if o.Timeout <= 0 {
+		o.Timeout = 5 * time.Second
+	}
+	if o.MaxPacketLen <= 0 {
+		o.MaxPacketLen = DefaultMaxPacketLen
+	}
+	return o
+}
 
 var (
 	// ErrAuth means the server rejected the RCON password.
@@ -40,21 +59,20 @@ type packet struct {
 
 // Client is an authenticated RCON connection.
 type Client struct {
-	conn    net.Conn
-	timeout time.Duration
-	nextID  int32
+	conn         net.Conn
+	timeout      time.Duration
+	maxPacketLen int32
+	nextID       int32
 }
 
 // Dial connects to the RCON server and authenticates with password.
-func Dial(addr, password string, timeout time.Duration) (*Client, error) {
-	if timeout <= 0 {
-		timeout = 5 * time.Second
-	}
-	conn, err := net.DialTimeout("tcp", addr, timeout)
+func Dial(addr, password string, opts Options) (*Client, error) {
+	opts = opts.withDefaults()
+	conn, err := net.DialTimeout("tcp", addr, opts.Timeout)
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{conn: conn, timeout: timeout, nextID: 1}
+	c := &Client{conn: conn, timeout: opts.Timeout, maxPacketLen: opts.MaxPacketLen, nextID: 1}
 	if err := c.authenticate(password); err != nil {
 		_ = conn.Close()
 		return nil, err
@@ -148,7 +166,7 @@ func (c *Client) readPacket() (packet, error) {
 			return packet{}, err
 		}
 	}
-	return readPacket(c.conn)
+	return readPacket(c.conn, c.maxPacketLen)
 }
 
 func writePacket(w io.Writer, id, typ int32, body string) error {
@@ -163,7 +181,7 @@ func writePacket(w io.Writer, id, typ int32, body string) error {
 	return err
 }
 
-func readPacket(r io.Reader) (packet, error) {
+func readPacket(r io.Reader, maxPacketLen int32) (packet, error) {
 	var length int32
 	if err := binary.Read(r, binary.LittleEndian, &length); err != nil {
 		return packet{}, err

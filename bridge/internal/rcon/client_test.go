@@ -4,12 +4,13 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strings"
 	"testing"
 	"time"
 )
 
 func testClient(conn net.Conn) *Client {
-	return &Client{conn: conn, timeout: 2 * time.Second, nextID: 1}
+	return &Client{conn: conn, timeout: 2 * time.Second, maxPacketLen: DefaultMaxPacketLen, nextID: 1}
 }
 
 func TestAuthenticateAndExecute(t *testing.T) {
@@ -20,7 +21,7 @@ func TestAuthenticateAndExecute(t *testing.T) {
 	go func() {
 		defer serverConn.Close()
 
-		auth, err := readPacket(serverConn)
+		auth, err := readPacket(serverConn, DefaultMaxPacketLen)
 		if err != nil {
 			done <- err
 			return
@@ -39,7 +40,7 @@ func TestAuthenticateAndExecute(t *testing.T) {
 			return
 		}
 
-		exec, err := readPacket(serverConn)
+		exec, err := readPacket(serverConn, DefaultMaxPacketLen)
 		if err != nil {
 			done <- err
 			return
@@ -74,7 +75,7 @@ func TestAuthenticateFailure(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		defer serverConn.Close()
-		auth, err := readPacket(serverConn)
+		auth, err := readPacket(serverConn, DefaultMaxPacketLen)
 		if err != nil {
 			done <- err
 			return
@@ -102,7 +103,40 @@ func TestReadPacketRejectsBadPadding(t *testing.T) {
 		_, _ = serverConn.Write([]byte{10, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 'x', 'y'})
 	}()
 
-	if _, err := readPacket(clientConn); !errors.Is(err, ErrProtocol) {
+	if _, err := readPacket(clientConn, DefaultMaxPacketLen); !errors.Is(err, ErrProtocol) {
+		t.Fatalf("readPacket error = %v, want ErrProtocol", err)
+	}
+}
+
+func TestReadPacketAcceptsLargeBody(t *testing.T) {
+	body := strings.Repeat("x", 64*1024)
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	go func() {
+		defer serverConn.Close()
+		_ = writePacket(serverConn, 1, typeResponseValue, body)
+	}()
+
+	p, err := readPacket(clientConn, DefaultMaxPacketLen)
+	if err != nil {
+		t.Fatalf("readPacket with %d-byte body: %v", len(body), err)
+	}
+	if p.body != body {
+		t.Fatalf("body length = %d, want %d", len(p.body), len(body))
+	}
+}
+
+func TestReadPacketHonorsConfiguredLimit(t *testing.T) {
+	serverConn, clientConn := net.Pipe()
+	defer clientConn.Close()
+
+	go func() {
+		defer serverConn.Close()
+		_ = writePacket(serverConn, 1, typeResponseValue, strings.Repeat("x", 2048))
+	}()
+
+	if _, err := readPacket(clientConn, 1024); !errors.Is(err, ErrProtocol) {
 		t.Fatalf("readPacket error = %v, want ErrProtocol", err)
 	}
 }

@@ -12,6 +12,9 @@ import (
 // Protocol version spoken by this bridge. The major version must match the
 // mod's major version; minor differences are compatible.
 const (
+	// ModName is the only mod allowed to answer the handshake.
+	ModName = "kubetorio"
+
 	Major   = 1
 	Minor   = 0
 	Version = "1.0"
@@ -40,6 +43,9 @@ func ParseHello(payload string) (Hello, error) {
 	var h Hello
 	if err := json.Unmarshal([]byte(payload), &h); err != nil {
 		return Hello{}, fmt.Errorf("decode /kt-hello response: %w", err)
+	}
+	if h.Mod != ModName {
+		return Hello{}, fmt.Errorf("decode /kt-hello response: unexpected mod %q", h.Mod)
 	}
 	if h.ProtocolVersion == "" {
 		return Hello{}, fmt.Errorf("decode /kt-hello response: missing protocol_version")

@@ -26,9 +26,10 @@ const (
 )
 
 type rconOptions struct {
-	addr     string
-	password string
-	timeout  time.Duration
+	addr         string
+	password     string
+	timeout      time.Duration
+	maxPacketLen int
 }
 
 func run(w io.Writer) {
@@ -75,6 +76,8 @@ RCON flags:
   --rcon-addr string        Factorio RCON address (env KUBETORIO_RCON_ADDR, default "127.0.0.1:27015")
   --rcon-password string    Factorio RCON password (env KUBETORIO_RCON_PASSWORD)
   --timeout duration        per-connection RCON timeout (default 5s)
+  --rcon-max-packet-size int
+                            maximum RCON packet size in bytes (default 1048586)
 
 hello also accepts --wait duration to retry connecting until the timeout.`)
 }
@@ -83,6 +86,7 @@ func addRCONFlags(fs *flag.FlagSet, opts *rconOptions) {
 	fs.StringVar(&opts.addr, "rcon-addr", envOrDefault("KUBETORIO_RCON_ADDR", defaultRCONAddr), "Factorio RCON address")
 	fs.StringVar(&opts.password, "rcon-password", os.Getenv("KUBETORIO_RCON_PASSWORD"), "Factorio RCON password")
 	fs.DurationVar(&opts.timeout, "timeout", 5*time.Second, "per-connection RCON timeout")
+	fs.IntVar(&opts.maxPacketLen, "rcon-max-packet-size", int(rcon.DefaultMaxPacketLen), "maximum RCON packet size in bytes")
 }
 
 func helloCommand(args []string, stdout io.Writer) error {
@@ -152,7 +156,10 @@ func runCommand(args []string, stdout io.Writer) error {
 
 func dial(ctx context.Context, opts rconOptions, retry bool) (*rcon.Client, error) {
 	for {
-		client, err := rcon.Dial(opts.addr, opts.password, opts.timeout)
+		client, err := rcon.Dial(opts.addr, opts.password, rcon.Options{
+			Timeout:      opts.timeout,
+			MaxPacketLen: int32(opts.maxPacketLen),
+		})
 		if err == nil {
 			return client, nil
 		}
