@@ -1,0 +1,4 @@
+.DS_Store
+bridge/bin/
+dist/
+*.zip

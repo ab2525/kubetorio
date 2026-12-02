@@ -1,0 +1,9 @@
+{
+  "name": "kubetorio",
+  "version": "0.0.1",
+  "title": "Kubetorio",
+  "author": "ab2525",
+  "factorio_version": "2.0",
+  "description": "Render and operate Kubernetes clusters as a Factorio factory. Bootstrap skeleton; behavior arrives with the milestone tickets.",
+  "dependencies": ["base >= 2.0"]
+}

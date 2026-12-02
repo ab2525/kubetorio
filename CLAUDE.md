@@ -1,0 +1,75 @@
+# Kubetorio
+
+A Factorio multiplayer server whose world is a live rendering of Kubernetes
+clusters, plus the Go bridge that keeps the two in sync. The mod draws what the
+bridge tells it and reports player intents; all Kubernetes logic lives in the
+bridge (spec §2–3).
+
+## Stack
+
+- **Bridge:** Go, module `github.com/ab2525/kubetorio/bridge`, in `bridge/`.
+  Chosen for client-go informers and impersonation
+  (`docs/decisions/0001-stack-go-bridge-lua-factorio-mod.md`).
+- **Mod:** plain Lua in `mod/kubetorio` (`info.json`, `data.lua`, `control.lua`,
+  `settings.lua`), loaded by a stock Factorio stable 2.0.x headless server.
+- **Transport:** RCON both ways — bridge-to-mod custom commands, mod-to-bridge
+  `rcon.print` polling (decision 0001).
+- **State/routing:** no web frontend, so no SPA state library or client-side
+  router. The cluster is the source of truth and the bridge keeps derived
+  in-memory state (`docs/decisions/0006-state-and-routing-no-frontend.md`).
+- **Package management:** Go modules; Make is the task entry point
+  (`docs/decisions/0003-package-management-go-modules-and-make.md`).
+- **Tests:** Go tests (`go test`) for the bridge; mod and end-to-end tests run
+  against headless Factorio in later milestones (decisions 0001 and 0005).
+- **Lint/format:** gofmt + go vet
+  (`docs/decisions/0004-formatting-and-lint-gofmt-and-go-vet.md`).
+- **CI:** GitHub Actions runs build, test and lint on every pull request and
+  push to main (`docs/decisions/0005-ci-github-actions-build-test-lint.md`).
+- **Deployment:** dev with docker compose + kind; deployment is one Helm pod
+  with the headless server and bridge, RCON on loopback
+  (`docs/decisions/0007-deployment-shape-compose-kind-helm.md`).
+
+## Commands
+
+```sh
+make build   # go build ./... -> bridge/bin/kubetorio
+make test    # go test ./...
+make lint    # gofmt check + go vet ./...
+make fmt     # gofmt -w
+```
+
+`make dev`, `make mod-zip`, `make e2e` and `make bench` arrive with the M0
+skeleton and later tickets (KUB-22+).
+
+## Layout
+
+```
+bridge/                   Go module: cmd/kubetorio, internal/... later
+mod/kubetorio/            Factorio mod: info.json, data.lua, control.lua, settings.lua
+docs/decisions/           short ADR copies of cross-cutting choices
+.github/workflows/ci.yml  CI: build, test, lint
+.codex/config.toml        Codex MCP config (Tomrade)
+.mcp.json                 Claude Code MCP config (Tomrade)
+Makefile
+```
+
+Planned by spec §11 and later tickets: `deploy/compose`,
+`deploy/helm/kubetorio`, `deploy/rbac`, `test/fixtures`, `test/e2e`,
+`docs/spikes`, `docs/DECISIONS.md`.
+
+The design spec (`kubetorio-spec.md`) and the owner decisions worksheet live in
+the project's Tomrade Files; the decisions on record are mirrored into
+`docs/decisions/`.
+
+## Tomrade conventions
+
+- Work starts from a ticket such as `KUB-135`; claim it before changing code.
+- Branch per ticket, named `<key>/<slug>` with a lowercase key —
+  `kub-135/bootstrap-kubetorio-stack-scaffold-claud`.
+- Every commit message names the key: `KUB-135: add the scaffold`.
+- Pull request titles start with the key; the human merges.
+- Never commit to `main`; one ticket per branch; keep the diff scoped to the
+  ticket.
+- `.mcp.json` (Claude Code) and `.codex/config.toml` (Codex) point at this
+  project's Tomrade MCP endpoint, so an agent you open yourself can read the
+  backlog.
