@@ -1,0 +1,2 @@
+-- Kubetorio startup settings. The test-only intent command setting is added
+-- with the milestone that needs it; release configs leave it off.

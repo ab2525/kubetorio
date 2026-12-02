@@ -1,0 +1,28 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  build-test-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          # This repository uses Git's SHA-256 object format. Without this,
+          # checkout initialises a SHA-1 workspace and the fetch fails with
+          # "mismatched algorithms: client sha1; server sha256".
+          GIT_DEFAULT_HASH: sha256
+        with:
+          # Check out the PR head ref directly. Fetching GitHub's synthetic
+          # merge commit by raw SHA is not reliable on the runner.
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge/go.mod
+          cache: false
+      - run: make build
+      - run: make test
+      - run: make lint

@@ -1,0 +1,2 @@
+-- Kubetorio control stage. Commands, events and GUIs arrive with the
+-- milestone tickets. All state belongs in storage and is rebuilt on_load.
