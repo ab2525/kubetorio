@@ -1,0 +1,10 @@
+# Kubetorio bridge for the dev compose stack.
+FROM golang:1.21-alpine AS build
+WORKDIR /src
+COPY bridge/ ./
+RUN CGO_ENABLED=0 go build -o /out/kubetorio ./cmd/kubetorio
+
+FROM alpine:3.20
+COPY --from=build /out/kubetorio /usr/local/bin/kubetorio
+ENTRYPOINT ["/usr/local/bin/kubetorio"]
+CMD ["run"]

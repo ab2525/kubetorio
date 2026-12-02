@@ -1,0 +1,4 @@
+.git
+dist
+bridge/bin
+*.zip

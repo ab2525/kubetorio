@@ -12,6 +12,9 @@ bridge (spec §2–3).
   (`docs/decisions/0001-stack-go-bridge-lua-factorio-mod.md`).
 - **Mod:** plain Lua in `mod/kubetorio` (`info.json`, `data.lua`, `control.lua`,
   `settings.lua`), loaded by a stock Factorio stable 2.0.x headless server.
+  The server image is pinned to 2.0.77 in `deploy/compose/Dockerfile.factorio`;
+  `info.json` uses `factorio_version` `"2.0"` because the mod format only
+  accepts major.minor.
 - **Transport:** RCON both ways — bridge-to-mod custom commands, mod-to-bridge
   `rcon.print` polling (decision 0001).
 - **State/routing:** no web frontend, so no SPA state library or client-side
@@ -39,26 +42,33 @@ make build   # go build ./... -> bridge/bin/kubetorio
 make test    # go test ./...
 make lint    # gofmt check + go vet ./...
 make fmt     # gofmt -w
+make mod-zip # dist/kubetorio_<version>.zip from mod/kubetorio
+make image   # build the pinned headless Factorio image
+make dev     # kind + demo manifests + mod zip + server (RCON loopback) + bridge
 ```
 
-`make dev`, `make mod-zip`, `make e2e` and `make bench` arrive with the M0
-skeleton and later tickets (KUB-22+).
+`make e2e` and `make bench` arrive with later milestone tickets. The headless
+smoke test that CI runs is `test/e2e/kt-hello.sh`.
 
 ## Layout
 
 ```
-bridge/                   Go module: cmd/kubetorio, internal/... later
+bridge/                   Go module: cmd/kubetorio, internal/rcon, internal/protocol
 mod/kubetorio/            Factorio mod: info.json, data.lua, control.lua, settings.lua
+deploy/compose/           pinned headless image, mod-list, server-settings, dev stack
+test/fixtures/demo/       demo manifests applied by make dev
+test/e2e/                 headless RCON smoke test used by CI
+docs/DECISIONS.md         resolved VERIFY items and version pins
+docs/spikes/              M0 spike write-ups (later tickets)
 docs/decisions/           short ADR copies of cross-cutting choices
-.github/workflows/ci.yml  CI: build, test, lint
+.github/workflows/ci.yml  CI: build, test, lint, headless /kt-hello
 .codex/config.toml        Codex MCP config (Tomrade)
 .mcp.json                 Claude Code MCP config (Tomrade)
 Makefile
 ```
 
-Planned by spec §11 and later tickets: `deploy/compose`,
-`deploy/helm/kubetorio`, `deploy/rbac`, `test/fixtures`, `test/e2e`,
-`docs/spikes`, `docs/DECISIONS.md`.
+Planned by spec §11 and later tickets: `deploy/helm/kubetorio`, `deploy/rbac`,
+`docs/PROTOCOL.md`, `docs/RUNBOOK.md`.
 
 The design spec (`kubetorio-spec.md`) and the owner decisions worksheet live in
 the project's Tomrade Files; the decisions on record are mirrored into
