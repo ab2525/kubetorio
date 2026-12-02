@@ -11,9 +11,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # On pull_request, github.sha is GitHub's synthetic merge commit.
-          # Check out the PR head commit instead so CI tests the pushed code.
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          # Check out the PR head ref directly. Fetching GitHub's synthetic
+          # merge commit by raw SHA fails on the runner; the head ref is a
+          # normal advertised ref and is exactly the code under review.
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: bridge/go.mod
