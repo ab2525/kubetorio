@@ -26,3 +26,24 @@ jobs:
       - run: make build
       - run: make test
       - run: make lint
+
+  headless-hello:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event_name == 'pull_request' && format('refs/pull/{0}/head', github.event.pull_request.number) || github.ref }}
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bridge/go.mod
+          cache: false
+      - run: make build
+      - run: make mod-zip
+      - run: make image FACTORIO_IMAGE=kubetorio-factorio:ci
+      - run: test/e2e/kt-hello.sh
+        env:
+          KUBETORIO_FACTORIO_IMAGE: kubetorio-factorio:ci
+          KUBETORIO_BRIDGE: bridge/bin/kubetorio

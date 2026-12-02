@@ -4,6 +4,6 @@
   "title": "Kubetorio",
   "author": "ab2525",
   "factorio_version": "2.0",
-  "description": "Render and operate Kubernetes clusters as a Factorio factory. Bootstrap skeleton; behavior arrives with the milestone tickets.",
+  "description": "Render and operate Kubernetes clusters as a Factorio factory. M0 skeleton: /kt-hello over RCON.",
   "dependencies": ["base >= 2.0"]
 }

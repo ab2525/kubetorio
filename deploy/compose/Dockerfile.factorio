@@ -1,0 +1,24 @@
+# Pinned Factorio 2.0.x headless server (spec §3, §11).
+FROM ubuntu:24.04
+
+ARG FACTORIO_VERSION=2.0.77
+ARG FACTORIO_SHA256=c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f
+
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl xz-utils \
+ && rm -rf /var/lib/apt/lists/*
+
+RUN curl -fsSL -o /tmp/factorio-headless.tar.xz \
+      "https://factorio.com/get-download/${FACTORIO_VERSION}/headless/linux64" \
+ && echo "${FACTORIO_SHA256}  /tmp/factorio-headless.tar.xz" | sha256sum -c - \
+ && tar -xJf /tmp/factorio-headless.tar.xz -C /opt \
+ && rm /tmp/factorio-headless.tar.xz \
+ && mkdir -p /opt/factorio/mods /opt/factorio/saves
+
+COPY deploy/compose/mod-list.json /opt/factorio/mods/mod-list.json
+COPY deploy/compose/server-settings.json /opt/factorio/server-settings.json
+COPY deploy/compose/entrypoint.sh /opt/factorio/entrypoint.sh
+RUN chmod +x /opt/factorio/entrypoint.sh
+
+EXPOSE 34197/udp
+ENTRYPOINT ["/opt/factorio/entrypoint.sh"]

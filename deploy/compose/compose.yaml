@@ -1,0 +1,37 @@
+name: kubetorio
+
+services:
+  factorio:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile.factorio
+    image: kubetorio-factorio:dev
+    platform: linux/amd64
+    ports:
+      - "34197:34197/udp"
+    environment:
+      RCON_BIND: 127.0.0.1:27015
+      RCON_PASSWORD: ${KUBETORIO_RCON_PASSWORD:-kubetorio}
+    volumes:
+      - ../../dist/kubetorio_${KUBETORIO_MOD_VERSION:-0.0.1}.zip:/opt/factorio/mods/kubetorio_${KUBETORIO_MOD_VERSION:-0.0.1}.zip:ro
+      - factorio-saves:/opt/factorio/saves
+    restart: unless-stopped
+
+  bridge:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile.bridge
+    image: kubetorio-bridge:dev
+    platform: linux/amd64
+    # Share the server's network namespace so RCON stays on loopback.
+    network_mode: service:factorio
+    depends_on:
+      - factorio
+    environment:
+      KUBETORIO_RCON_ADDR: 127.0.0.1:27015
+      KUBETORIO_RCON_PASSWORD: ${KUBETORIO_RCON_PASSWORD:-kubetorio}
+    command: ["run"]
+    restart: unless-stopped
+
+volumes:
+  factorio-saves:
