@@ -10,6 +10,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # On pull_request, github.sha is GitHub's synthetic merge commit.
+          # Check out the PR head commit instead so CI tests the pushed code.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: bridge/go.mod
