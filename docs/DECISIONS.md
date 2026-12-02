@@ -42,3 +42,22 @@ keeps the implementation-level answers beside the code.
   `--mod-directory`, `--server-settings`, `--rcon-bind` and
   `--rcon-password`. The headless boot job exercises all of them on every
   change.
+
+## 2026-12-02 — KUB-26: spike S4 pod prototype
+
+- **Pod prototype.** Use **(a) an assembling machine with a void energy source
+  and a hidden, ingredient-free fixed recipe** (spec §7.1). On Factorio 2.0.77
+  all 5,000 machines report `entity_status.working` and `is_crafting()`, their
+  `crafting_progress` advances, and `disabled_by_script` freezes the native
+  animation for non-running phases, so no per-tick Lua is needed. Option (b),
+  `simple-entity-with-owner` with five graphic variations, also works and is
+  slightly cheaper, but it is static and needs Lua for state changes. The
+  production `kt-pod` clone and its phase badges/overlays belong to the
+  pod-rendering ticket; see `docs/spikes/S4-pod-prototype.md`.
+- **UPS at 5,000.** On the native mac-arm64 2.0.77 headless server (Apple M3
+  Pro, no client, 30 s live samples) the empty baseline, (b) and (a) hold
+  **60.00, 59.99 and 60.00 UPS** respectively. Update-only `--benchmark` (6,000 ticks × 5, median) gives
+  **0.201 ms/tick (~4,971 max UPS)** empty, **0.188 ms/tick (~5,313)** for (b)
+  and **0.279 ms/tick (~3,590)** for (a). Both candidates clear the §10 budget
+  of 55 UPS with 5,000 pods and one client; the client replication cost is S2
+  and M6 enforces the full budget on the pinned Linux image.
