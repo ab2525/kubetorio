@@ -1,0 +1,9 @@
+{
+  "name": "s10udp",
+  "version": "0.0.1",
+  "title": "S10 UDP spike (throwaway)",
+  "author": "kubetorio",
+  "factorio_version": "2.0",
+  "description": "Throwaway probe for spike S10. Not part of the Kubetorio mod.",
+  "dependencies": ["base"]
+}
