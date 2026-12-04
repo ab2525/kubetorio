@@ -4,6 +4,32 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-04 — KUB-24: spike S2 RCON replication
+
+- **RCON commands are replicated as input actions.** With a real Steam
+  client connected, a counter incremented inside every RCON command handler
+  advanced identically on both peers (148 at the last common tick), and
+  `storage` written inside an RCON command appeared in the client's own
+  `storage` (`s2_marker = "final"`, `s2_counter = 60`). Entity sets matched
+  at the same tick: 2,010 common ticks with zero mismatches at lag 0, while
+  lag 1 already had 80. The client stayed connected, no `desync` line
+  appeared in either log and no desync report was written. Evidence:
+  `docs/spikes/S2-replication.md` and
+  `test/spikes/s2-replication/`.
+- **Transport consequence.** `/kt-apply` ops applied inside an RCON command
+  handler are safe: the command runs on the server and every client, so
+  command-driven world and storage changes converge. Command handlers must
+  be deterministic and must not read server-only state. Storage written
+  outside a replicated command would not reach clients. `rcon.print` is
+  callable on the client during command execution (the RCON caller still
+  receives only the server's reply).
+- **Version caveat.** Steam had auto-updated the only installed client to
+  **2.1.25** (build 88022), and the 2.0.77 beta could not be selected
+  non-interactively. The spike therefore ran a loopback 2.1.25 server and
+  the 2.1.25 Steam client, not the pinned 2.0.77 dev image. Re-run
+  `test/spikes/s2-replication/run.sh` on 2.0.77 when a 2.0.77 client is
+  available; the product pin is unchanged.
+
 ## 2026-12-04 — KUB-30: spike S8 mining events
 
 - **No-result `kt-*` prototypes must be minable with no result, not
