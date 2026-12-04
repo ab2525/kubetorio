@@ -1,4 +1,9 @@
 GO ?= go
+# The bridge is pure Go, so build and test with cgo disabled. This matches the
+# container image (deploy/compose/Dockerfile.bridge) and avoids the Go 1.21.x
+# macOS failure where cgo-linked binaries lack LC_UUID and dyld aborts them.
+# Override on the command line if a cgo build is ever needed: make CGO_ENABLED=1
+export CGO_ENABLED := 0
 BRIDGE_DIR := bridge
 MOD_DIR := mod/kubetorio
 DIST_DIR := dist
