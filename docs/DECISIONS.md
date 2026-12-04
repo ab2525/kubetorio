@@ -87,6 +87,47 @@ keeps the implementation-level answers beside the code.
   on that. Evidence and reproduction: `docs/spikes/S3-encoding.md` and
   `test/spikes/s3-encoding.sh`.
 
+## 2026-12-04 — KUB-27: surfaces, teleport, remote view and charting
+
+- **Context surfaces (spec §4.1, §7.2).** `game.create_surface(name)` with
+  `surface.generate_with_lab_tiles = true` and `surface.always_day = true`
+  before generation is confirmed on 2.0.77. Chunks generate with `lab-dark-1`
+  and `darkness` stays 0. On a lab surface a generation request is expanded by
+  three chunks per side (radius 0 → 7×7, radius 4 → 15×15), unlike a normal
+  surface. Layout code must verify `is_chunk_generated` rather than assume
+  the requested area.
+- **Teleport and map view.** `player.teleport(position, surface)` returns
+  true, moves the character and switches the client view; screenshots taken
+  after teleporting between two lab surfaces confirmed the switch. A fresh
+  `--create` map joins players into the freeplay cutscene, so probes must
+  `exit_cutscene()` / `create_character()` first; production spawn handling
+  is separate.
+- **Remote view.** `set_controller({type = defines.controllers.remote,
+  surface = ..., position = ...})` does look at another context's surface
+  without moving the character. It is **not** used for V1 navigation:
+  `player.surface` becomes the remote surface, and returning to the character
+  errors unless the remote controller is first moved back to the character's
+  surface. V1 uses `player.teleport`; a later read-only peek must track
+  `player.character.surface` as the physical location.
+- **Generation and chart rule (spec §7.2).** `request_to_generate_chunks`
+  queues; `force_generate_chunk_requests()` blocks and generates. For an
+  exact 16×16-chunk lab plot, four radius-4 requests around adjacent chunk
+  centres plus one forced generation produced 256 chunks with none outside.
+  `force.chart(surface, area)` is asynchronous; completion arrives through
+  `on_chunk_charted` / `is_chunk_charted`. On 2.0.77 charting did not advance
+  while the force had no connected players, so chart-dependent drawing must
+  wait for a player to join. Generate and chart once per zone, never per
+  entity, before drawing entities or map tags.
+- **Why generate/chart before drawing.** The calls do not hard-fail: an
+  entity created on an ungenerated chunk stayed on an `out-of-map` tile, and
+  a chart tag created on an uncharted chunk existed but was not on a charted
+  map. The rule prevents invisible/misplaced output rather than an exception.
+- **Cost.** On the M3 Pro headless host, quiet-run blocking generation for
+  256 lab chunks was about 47–68 ms (one loaded run 149 ms). The `force.chart`
+  call was under 0.1 ms; the 256 chunks then charted over **24 ticks
+  (~400 ms)** with one connected client. Treat chart completion as a
+  multi-tick budget, not a synchronous call.
+
 ## 2026-12-02 — KUB-22: M0 skeleton
 
 - **Factorio pin.** The headless server image installs Factorio **2.0.77** and
