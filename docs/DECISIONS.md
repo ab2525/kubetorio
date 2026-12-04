@@ -4,6 +4,23 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-02 — KUB-25: spike S3 payload encoding
+
+- **Envelope encoding.** `helpers.decode_string` expects **zlib (RFC 1950)
+  followed by standard padded base64**, not raw DEFLATE. The probe sent a
+  sample envelope through Go `compress/zlib` + `base64.StdEncoding` and through
+  `compress/flate` + `base64.StdEncoding`: the zlib form decoded and survived
+  `helpers.json_to_table` with nested ops intact; the raw-DEFLATE form returned
+  `nil`. The reverse direction matches: `helpers.encode_string` output
+  base64-decodes to a `78 da` zlib stream that Go `compress/zlib` reads back
+  exactly, while `compress/flate` rejects it.
+- **Protocol consequence.** `internal/protocol` must compress envelope JSON
+  with `compress/zlib`, then encode with `base64.StdEncoding`; decode
+  `helpers.encode_string` payloads with `base64.StdEncoding` and `zlib.NewReader`.
+  Factorio 2.0.77 also tolerated unpadded base64, but the protocol does not rely
+  on that. Evidence and reproduction: `docs/spikes/S3-encoding.md` and
+  `test/spikes/s3-encoding.sh`.
+
 ## 2026-12-02 — KUB-22: M0 skeleton
 
 - **Factorio pin.** The headless server image installs Factorio **2.0.77** and
@@ -35,9 +52,9 @@ keeps the implementation-level answers beside the code.
   `visibility.public=false`, `visibility.lan=false`,
   `require_user_verification=true`, a `game_password` (overridable with the
   `GAME_PASSWORD` environment variable), `autosave_interval=0`
-  (saves hold cluster metadata and are disposable) and `auto_pause=false`.
-  M0 keeps the world running so RCON probes do not depend on pause behavior;
-  spike S7 decides the final idle policy.
+  (saves hold cluster metadata and are disposable). M0 set `auto_pause=false`
+  so RCON probes did not depend on pause behavior; KUB-29 measured the
+  behavior and set the final idle policy to `auto_pause=true` (below).
 - **Server flags.** The image entrypoint uses `--create`, `--start-server`,
   `--mod-directory`, `--server-settings`, `--rcon-bind` and
   `--rcon-password`. The headless boot job exercises all of them on every
@@ -70,3 +87,47 @@ Measured on the pinned 2.0.77 headless image; method and full tables are in
 - **Bridge packet limit.** `--rcon-max-packet-size` (1 MiB body plus framing)
   is a client-side policy, not a Factorio limit. Leave it for M0; choose
   `/kt-dump` page sizes with it in mind or raise it deliberately.
+
+## 2026-12-02 — KUB-29: spike S7 auto-pause
+
+- **RCON while auto-paused.** On Factorio 2.0.77, an empty server with
+  `auto_pause=true` does not set `game.tick_paused`; it stops advancing the
+  simulation between RCON commands. Each RCON command runs exactly one tick
+  and one `on_tick` call. Commands execute immediately, Lua effects apply and
+  persist across a save/restart, and `/kt-hello` answers normally. With an
+  explicit `game.tick_paused=true`, RCON commands and their effects still
+  apply, but `game.tick` and `on_tick` freeze. `game.paused` does not exist in
+  2.0.77; use `game.tick_paused`.
+- **`auto_pause` setting.** `deploy/compose/server-settings.json` sets
+  `auto_pause=true`, `auto_pause_when_players_connect=false` and
+  `only_admins_can_pause_the_game=true`. The world does not go stale while
+  empty, so the bridge keeps normal reconciliation/rendering; the server
+  sleeps between commands instead of running 60 UPS with nobody connected.
+  The headless CI job boots with this setting, so `/kt-hello` exercises
+  RCON-while-auto-paused on every change.
+- **M6 idle behavior.** On the first `player.join` after an empty period, the
+  bridge runs a mark-and-sweep resync (`resync.begin`/`resync.end`) as a
+  safety net. While auto-paused, `game.tick` and `game.ticks_played` advance
+  once per RCON command, not in wall-clock time, so TTLs, debounces and
+  timeouts that must track real time use the bridge's clock, not `game.tick`.
+  If M6 later skips rendering while empty, the first-join resync becomes
+  required rather than optional. See `docs/spikes/S7-auto-pause.md`.
+
+## 2026-12-02 — KUB-26: spike S4 pod prototype
+
+- **Pod prototype.** Use **(a) an assembling machine with a void energy source
+  and a hidden, ingredient-free fixed recipe** (spec §7.1). On Factorio 2.0.77
+  all 5,000 machines report `entity_status.working` and `is_crafting()`, their
+  `crafting_progress` advances, and `disabled_by_script` freezes the native
+  animation for non-running phases, so no per-tick Lua is needed. Option (b),
+  `simple-entity-with-owner` with five graphic variations, also works and is
+  slightly cheaper, but it is static and needs Lua for state changes. The
+  production `kt-pod` clone and its phase badges/overlays belong to the
+  pod-rendering ticket; see `docs/spikes/S4-pod-prototype.md`.
+- **UPS at 5,000.** On the native mac-arm64 2.0.77 headless server (Apple M3
+  Pro, no client, 30 s live samples) the empty baseline, (b) and (a) hold
+  **60.00, 59.99 and 60.00 UPS** respectively. Update-only `--benchmark` (6,000 ticks × 5, median) gives
+  **0.201 ms/tick (~4,971 max UPS)** empty, **0.188 ms/tick (~5,313)** for (b)
+  and **0.279 ms/tick (~3,590)** for (a). Both candidates clear the §10 budget
+  of 55 UPS with 5,000 pods and one client; the client replication cost is S2
+  and M6 enforces the full budget on the pinned Linux image.
