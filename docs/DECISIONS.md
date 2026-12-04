@@ -4,6 +4,44 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-04 — KUB-30: spike S8 mining events
+
+- **No-result `kt-*` prototypes must be minable with no result, not
+  `minable = nil`.** On 2.0.77, `minable = {mining_time = 0.5 }` (no `result`
+  or `results`) mines successfully and raises `on_player_mined_entity` with an
+  empty buffer; `on_player_mined_item` does not fire and no item reaches the
+  player or the ground. `minable = {mining_time = 0.5, results = {}}` behaves
+  the same. `minable = nil` cannot be mined (even
+  `player.mine_entity(entity, true)`), cannot be marked for deconstruction,
+  and raises neither the mining nor the mark event (`on_entity_died` still
+  fires). S4's `asm.minable = nil` was harmless for its UPS
+  measurement but must not be copied into production prototypes. The 2.0.77
+  `MinableProperties` docs say: "If you want the entity to not be minable,
+  don't specify the minable properties, if you want it to be minable with no
+  result item, don't specify the result at all."
+- **Event names and payloads.** The 2.0.77 API names are
+  `on_player_mined_entity`, `on_entity_died` and
+  `on_marked_for_deconstruction`; `on_player_mined_item` is also valid but a
+  no-result prototype does not raise it. `on_entity_died` fires for both the
+  minable and `minable = nil` clones and its `loot` is empty for the no-result
+  prototype. `on_marked_for_deconstruction` fires only for the minable form.
+- **Same-tick placeholder.** In `on_player_mined_entity` the entity is still
+  valid and its position is readable; `surface.create_entity{name =
+  "kt-terminating", position = ..., force = ...}` succeeds directly in the
+  handler, the placeholder survives after the mined entity is removed, and
+  `game.tick` is unchanged. The same direct create works in `on_entity_died`.
+  In `on_marked_for_deconstruction` the original stays marked, so a true
+  replacement must `destroy()` it and then create the placeholder in the same
+  handler; capture position/force before destroying. Destroying in the mark
+  handler did not raise `on_cancelled_deconstruction`.
+- **Headless driver.** A 2.0.77 headless server has no `LuaPlayer`, and
+  `player.mine_entity` needs a character; `LuaEntity.mine` does not raise
+  `on_player_mined_entity` (only `script_raised_destroy`), and 2.0.77 has no
+  `--test-scenario`. `test/spikes/s8-mining.sh` therefore starts the headless
+  server, attaches a loopback client with `--mp-connect`, waits for the
+  character and runs the 81-check suite over RCON. Evidence:
+  `docs/spikes/S8-mining.md`.
+
 ## 2026-12-02 — KUB-32: S10 UDP spike
 
 - **Decision: do not adopt `helpers.send_udp`; RCON stays the only
