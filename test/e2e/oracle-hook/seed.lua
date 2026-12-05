@@ -116,6 +116,110 @@ commands.add_command("kt-oracle-seed", "Seed storage for the /kt-dump test", fun
   end
 end)
 
+commands.add_command("kt-oracle-entity-destroy", "Destroy a tracked entity to exercise on_object_destroyed", function(event)
+  if event.player_index ~= nil then
+    return
+  end
+  local ok, err = pcall(function()
+    local data = helpers.json_to_table(event.parameter or "")
+    if type(data) ~= "table" then
+      error("payload is not valid JSON")
+    end
+    local context = data.ctx
+    local key = data.key
+    local entity_map = storage.entities[context]
+    local record = entity_map ~= nil and entity_map[key] or nil
+    if record == nil or record.entity == nil or not record.entity.valid then
+      error("tracked entity is missing")
+    end
+    record.entity.destroy()
+    rcon.print(helpers.table_to_json({ ok = true }))
+  end)
+  if not ok then
+    rcon.print(helpers.table_to_json({ ok = false, error = tostring(err) }))
+  end
+end)
+
+-- Exercise the production player-build rule with a synthetic player object
+-- so the test can assert both removal and the emitted message headlessly.
+commands.add_command("kt-oracle-player-build", "Simulate a player-built entity", function(event)
+  if event.player_index ~= nil then
+    return
+  end
+  local ok, result = pcall(function()
+    local data = helpers.json_to_table(event.parameter or "")
+    if type(data) ~= "table" then
+      error("payload is not valid JSON")
+    end
+    local context = data.ctx or "build-test"
+    local proto = data.proto
+    if type(proto) ~= "string" or proto == "" then
+      error("proto is required")
+    end
+    local surface = ensure_surface(context, nil)
+    local position = { x = tonumber(data.x) or 4.5, y = tonumber(data.y) or -2.5 }
+    if data.fake_ghost == true then
+      -- The current kt-* prototypes deliberately have no build item, so a
+      -- real ghost of one cannot be created. A minimal ghost-shaped object
+      -- exercises the recognition rule without changing those prototypes.
+      local ghost = { valid = true, name = "entity-ghost", ghost_name = proto }
+      local messages = {}
+      local player = {
+        print = function(message)
+          messages[#messages + 1] = tostring(message)
+        end,
+      }
+      local kept, message = process_player_build(ghost, player)
+      return {
+        ok = true,
+        kept = kept,
+        valid = ghost.valid,
+        message = message,
+        messages = json_array(messages),
+      }
+    end
+    local entity
+    if data.ghost == true then
+      entity = surface.create_entity({
+        name = "entity-ghost",
+        inner_name = proto,
+        position = position,
+        force = "player",
+      })
+    else
+      entity = surface.create_entity({
+        name = proto,
+        position = position,
+        force = "player",
+        snap_to_grid = false,
+      })
+    end
+    if entity == nil then
+      error("could not create test entity")
+    end
+
+    local messages = {}
+    local player = {
+      print = function(message)
+        messages[#messages + 1] = tostring(message)
+      end,
+    }
+    local kept, message = process_player_build(entity, player)
+    return {
+      ok = true,
+      kept = kept,
+      valid = entity.valid,
+      message = message,
+      messages = json_array(messages),
+    }
+  end)
+  if not ok then
+    rcon.print(json_encode({ ok = false, error = tostring(result) }))
+    return
+  end
+  rcon.print(json_encode(result))
+end)
+
 -- Simulate a player join/leave without a connected client. It calls the
 -- same local enqueue functions as the real on_player_* handlers, so the
 -- headless test can verify the production outbox path and /kt-poll drain.

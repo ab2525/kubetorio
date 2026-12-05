@@ -43,6 +43,31 @@ type Entity struct {
 	Tags     map[string]string `json:"tags,omitempty"`
 }
 
+// Link is one rendered line between two entity keys.
+type Link struct {
+	ID           string    `json:"id"`
+	Key          string    `json:"key"`
+	From         string    `json:"from"`
+	To           string    `json:"to"`
+	Style        string    `json:"style"`
+	RenderID     uint64    `json:"render_id"`
+	Valid        bool      `json:"valid"`
+	FromPosition *Position `json:"from_position"`
+	ToPosition   *Position `json:"to_position"`
+}
+
+// Alert is one map alert attached to an entity.
+type Alert struct {
+	ID          string    `json:"id"`
+	Key         string    `json:"key"`
+	Severity    string    `json:"severity"`
+	Text        string    `json:"text"`
+	TTL         int       `json:"ttl"`
+	CreatedTick uint64    `json:"created_tick"`
+	ExpiresTick uint64    `json:"expires_tick"`
+	Position    *Position `json:"position"`
+}
+
 // ContextState is the ctx.state display state held by the mod.
 type ContextState struct {
 	Ctx           string `json:"ctx"`
@@ -174,6 +199,8 @@ type StorageSummary struct {
 	Entities        int  `json:"entities"`
 	ByUnit          int  `json:"by_unit"`
 	Zones           int  `json:"zones"`
+	Links           int  `json:"links"`
+	Alerts          int  `json:"alerts"`
 	Pending         int  `json:"pending"`
 	Outbox          int  `json:"outbox"`
 	Surfaces        int  `json:"surfaces"`
@@ -189,6 +216,8 @@ type Dump struct {
 	CtxState   *ContextState  `json:"ctx_state"`
 	Entities   []Entity       `json:"entities"`
 	Zones      []Zone         `json:"zones"`
+	Links      []Link         `json:"links"`
+	Alerts     []Alert        `json:"alerts"`
 	Storage    StorageSummary `json:"storage"`
 	Cursor     int            `json:"cursor"`
 	NextCursor *int           `json:"next_cursor"`
@@ -206,6 +235,9 @@ type Snapshot struct {
 	CtxState   *ContextState
 	Entities   map[string]Entity
 	Zones      map[string]Zone
+	Links      map[string]Link
+	Alerts     map[string]Alert
+	Storage    StorageSummary
 }
 
 // Parse decodes one /kt-dump response. rcon.print's trailing newline is
@@ -240,6 +272,9 @@ func Merge(pages []Dump) (Snapshot, error) {
 		CtxState:   first.CtxState,
 		Entities:   make(map[string]Entity),
 		Zones:      make(map[string]Zone),
+		Links:      make(map[string]Link),
+		Alerts:     make(map[string]Alert),
+		Storage:    first.Storage,
 	}
 	expectedCursor := 0
 	covered := 0
@@ -273,7 +308,19 @@ func Merge(pages []Dump) (Snapshot, error) {
 			}
 			snapshot.Zones[zone.ID] = zone
 		}
-		covered += len(page.Entities) + len(page.Zones)
+		for _, link := range page.Links {
+			if _, exists := snapshot.Links[link.ID]; exists {
+				return Snapshot{}, fmt.Errorf("oracle: duplicate link id %q", link.ID)
+			}
+			snapshot.Links[link.ID] = link
+		}
+		for _, alert := range page.Alerts {
+			if _, exists := snapshot.Alerts[alert.ID]; exists {
+				return Snapshot{}, fmt.Errorf("oracle: duplicate alert id %q", alert.ID)
+			}
+			snapshot.Alerts[alert.ID] = alert
+		}
+		covered += len(page.Entities) + len(page.Zones) + len(page.Links) + len(page.Alerts)
 
 		if page.Done {
 			if page.NextCursor != nil {
@@ -320,6 +367,12 @@ func Compare(got, want Snapshot) error {
 	if len(got.Zones) != len(want.Zones) {
 		return fmt.Errorf("zone count = %d, want %d", len(got.Zones), len(want.Zones))
 	}
+	if len(got.Links) != len(want.Links) {
+		return fmt.Errorf("link count = %d, want %d", len(got.Links), len(want.Links))
+	}
+	if len(got.Alerts) != len(want.Alerts) {
+		return fmt.Errorf("alert count = %d, want %d", len(got.Alerts), len(want.Alerts))
+	}
 
 	for key, wantEntity := range want.Entities {
 		gotEntity, ok := got.Entities[key]
@@ -337,6 +390,24 @@ func Compare(got, want Snapshot) error {
 		}
 		if err := compareZone(gotZone, wantZone); err != nil {
 			return fmt.Errorf("zone %q: %w", id, err)
+		}
+	}
+	for id, wantLink := range want.Links {
+		gotLink, ok := got.Links[id]
+		if !ok {
+			return fmt.Errorf("link %q is missing", id)
+		}
+		if err := compareLink(gotLink, wantLink); err != nil {
+			return fmt.Errorf("link %q: %w", id, err)
+		}
+	}
+	for id, wantAlert := range want.Alerts {
+		gotAlert, ok := got.Alerts[id]
+		if !ok {
+			return fmt.Errorf("alert %q is missing", id)
+		}
+		if err := compareAlert(gotAlert, wantAlert); err != nil {
+			return fmt.Errorf("alert %q: %w", id, err)
 		}
 	}
 	return nil
@@ -392,6 +463,38 @@ func compareZone(got, want Zone) error {
 		return fmt.Errorf("flags = %v, want %v", got.Flags, want.Flags)
 	case !equalTint(got.Tint, want.Tint):
 		return fmt.Errorf("tint = %+v, want %+v", got.Tint, want.Tint)
+	}
+	return nil
+}
+
+func compareLink(got, want Link) error {
+	switch {
+	case got.ID != want.ID:
+		return fmt.Errorf("id = %q, want %q", got.ID, want.ID)
+	case got.Key != want.Key:
+		return fmt.Errorf("key = %q, want %q", got.Key, want.Key)
+	case got.From != want.From:
+		return fmt.Errorf("from = %q, want %q", got.From, want.From)
+	case got.To != want.To:
+		return fmt.Errorf("to = %q, want %q", got.To, want.To)
+	case got.Style != want.Style:
+		return fmt.Errorf("style = %q, want %q", got.Style, want.Style)
+	}
+	return nil
+}
+
+func compareAlert(got, want Alert) error {
+	switch {
+	case got.ID != want.ID:
+		return fmt.Errorf("id = %q, want %q", got.ID, want.ID)
+	case got.Key != want.Key:
+		return fmt.Errorf("key = %q, want %q", got.Key, want.Key)
+	case got.Severity != want.Severity:
+		return fmt.Errorf("severity = %q, want %q", got.Severity, want.Severity)
+	case got.Text != want.Text:
+		return fmt.Errorf("text = %q, want %q", got.Text, want.Text)
+	case got.TTL != want.TTL:
+		return fmt.Errorf("ttl = %d, want %d", got.TTL, want.TTL)
 	}
 	return nil
 }
