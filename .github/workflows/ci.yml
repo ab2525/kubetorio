@@ -47,3 +47,6 @@ jobs:
         env:
           KUBETORIO_FACTORIO_IMAGE: kubetorio-factorio:ci
           KUBETORIO_BRIDGE: bridge/bin/kubetorio
+      - run: test/e2e/kt-prototypes.sh
+        env:
+          KUBETORIO_FACTORIO_IMAGE: kubetorio-factorio:ci
