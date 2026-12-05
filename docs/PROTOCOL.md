@@ -69,7 +69,7 @@ Every command rejects callers with a non-nil `player_index`, so only RCON can us
 | `/kt-apply` | `<payload>` | Apply an envelope and acknowledge with seq, applied and per-op errors. |
 | `/kt-poll` | `—` | Drain the mod outbox and return its events. |
 | `/kt-test-intent` | `<payload>` | Test builds only: inject an intent as if a player had acted. Requires the startup setting. |
-| `/kt-dump` | `<ctx> [cursor]` | Paged oracle dump of every tracked entity and zone: key, proto, position, status and badges. |
+| `/kt-dump` | `<ctx> [cursor]` | Paged oracle dump of the context surface/plaza, tracked entities and zones. |
 | `/kt-freeze` | `—` | Kill switch: stop accepting intents. |
 | `/kt-thaw` | `—` | Resume accepting intents. |
 
@@ -78,12 +78,14 @@ Every command rejects callers with a non-nil `player_index`, so only RCON can us
 The oracle is the contract between the mod and every test. Any world state a test needs must be visible here before the feature that produces it. A page contains at most **100** records; entities are sorted by `key` and come before zones sorted by `id`. The cursor is a zero-based offset into that ordered concatenation, and `next_cursor` is `null` on the final page.
 
 ```json
-{"ctx":"kind-dev","generation":3,"frozen":false,"entities":[{"key":"pod/abc","proto":"kt-pod","position":{"x":4,"y":8},"status":"running","badges":["ready"],"gen":3}],"zones":[],"storage":{"protocol_version":1,"entities":1,"by_unit":1,"zones":0,"pending":0,"outbox":0,"frozen":false},"cursor":0,"next_cursor":null,"total":1,"done":true}
+{"ctx":"kind-dev","generation":3,"frozen":false,"surface":null,"ctx_state":null,"entities":[{"key":"pod/abc","proto":"kt-pod","position":{"x":4,"y":8},"status":"running","badges":["ready"],"gen":3}],"zones":[],"storage":{"protocol_version":1,"entities":1,"by_unit":1,"zones":0,"pending":0,"outbox":0,"surfaces":0,"frozen":false},"cursor":0,"next_cursor":null,"total":1,"done":true}
 ```
 
-An entity record has `key`, `proto`, `position` (`x`/`y` in tiles), `status`, `badges`, and the resync `gen` when set. `label`, `dir` and string `tags` are included when the op supplied them. A zone record has `id` and `key` (the same stable identifier), `kind`, `proto`, `rect` (`x`/`y`/`w`/`h`), `position` (the rectangle's top-left), `label`, `status`, `badges`, and any `flags`, `tint` and `gen` the mod holds.
+An entity record has `key`, `proto`, `position` (`x`/`y` in tiles), `status`, `badges`, and the resync `gen` when set. `label`, `dir` and string `tags` are included when the op supplied them. A zone record has `id` and `key` (the same stable identifier), `kind`, `proto`, `rect` (`x`/`y`/`w`/`h`), `position` (the rectangle's top-left), `label`, `status`, `badges`, and any `flags`, `tint` and `gen` the mod holds. Zone records also expose the painted tile samples, the `nameplate` render object, `map_tag`, `render_ids`, and `chunks` generation/chart counters.
 
-The `storage` object is a bounded summary of the spec 7.2 layout: protocol version and the per-context counts for `entities`, `by_unit`, `zones`, `pending`, plus the global `outbox` count and `frozen` flag. The paged collections are always JSON arrays, including when empty. Responses to invalid calls contain an `error` string instead of a page.
+The top-level `surface` object is the context's `kt:<ctx>` surface: label, lab-tile, always-day and enemy-free properties, generation/chart call counts, current district tile counts, and the plaza display. `ctx_state` is the latest `connected`, `server_version`, `mode` and per-context `frozen` state; `surface` and `ctx_state` are null before the corresponding op creates them.
+
+The `storage` object is a bounded summary of the spec 7.2 layout: protocol version and the per-context counts for `entities`, `by_unit`, `zones`, `pending`, plus the global `outbox` count, surface count and `frozen` flag. The paged collections are always JSON arrays, including when empty. Responses to invalid calls contain an `error` string instead of a page.
 
 ## Apply reply
 

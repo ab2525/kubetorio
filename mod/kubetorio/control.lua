@@ -1,11 +1,20 @@
--- Kubetorio control stage. M0 registers the RCON-only /kt-hello handshake;
--- M1 adds the storage oracle /kt-dump. World op handlers arrive with later
--- milestone tickets. All state belongs in storage and is rebuilt on_load.
+-- Kubetorio control stage. M1 applies the surface, context-state and zone op
+-- slice, and exposes the result through /kt-dump. Entity, link, resync and
+-- intent op handlers arrive with later milestone tickets. All state belongs in
+-- storage and is rebuilt on_load.
 
 -- Protocol version is major.minor, set at startup in settings.lua. The
 -- bridge refuses a major mismatch and tolerates minor differences.
 local protocol_setting = settings.startup["kubetorio-protocol-version"]
 local PROTOCOL_VERSION = protocol_setting and protocol_setting.value or "1.0"
+local PROTOCOL_MAJOR = tonumber(PROTOCOL_VERSION:match("^(%d+)")) or 1
+
+local LAB_TILE = "lab-dark-1"
+local DISTRICT_TILE = "kt-district-concrete"
+local DISTRICT_BORDER_LEFT = "kt-district-border"
+local DISTRICT_BORDER_RIGHT = "kt-district-border-right"
+local PLAZA_RECT = { x = -32, y = -32, w = 64, h = 64 }
+local PLAZA_TARGET = { x = 0, y = -2 }
 
 -- /kt-dump pages are deliberately bounded so a reply stays well below the
 -- bridge's 1 MiB RCON packet limit while remaining useful for fixtures.
@@ -100,6 +109,7 @@ local function ensure_storage()
   storage.zones = storage.zones or {}
   storage.pending = storage.pending or {}
   storage.outbox = storage.outbox or {}
+  storage.surfaces = storage.surfaces or {}
   if storage.frozen == nil then
     storage.frozen = false
   end
@@ -218,6 +228,7 @@ local function storage_summary(context)
     zones = table_count(storage.zones[context] or {}),
     pending = pending,
     outbox = #storage.outbox,
+    surfaces = table_count(storage.surfaces),
     frozen = storage.frozen == true,
   }
 end
@@ -241,22 +252,518 @@ local function entity_dump(key, record)
   }
 end
 
-local function zone_dump(id, zone)
+local function finite_number(value)
+  return type(value) == "number"
+    and value == value
+    and value ~= math.huge
+    and value ~= -math.huge
+end
+
+local function require_ctx(op)
+  local ctx = op.ctx
+  if type(ctx) ~= "string" or ctx == "" then
+    error("op requires a non-empty ctx")
+  end
+  return ctx
+end
+
+local function string_field(value, fallback, name)
+  if value == nil then
+    return fallback
+  end
+  if type(value) ~= "string" then
+    error(name .. " must be a string")
+  end
+  return value
+end
+
+local function normalise_rect(raw)
+  if type(raw) ~= "table" then
+    error("zone.upsert requires rect")
+  end
+  for _, key in ipairs({ "x", "y", "w", "h" }) do
+    if not finite_number(raw[key]) then
+      error("rect." .. key .. " must be a finite number")
+    end
+  end
+  if raw.w <= 0 or raw.h <= 0 then
+    error("rect.w and rect.h must be positive")
+  end
+  return { x = raw.x, y = raw.y, w = raw.w, h = raw.h }
+end
+
+local function copy_rect(rect)
+  return { x = rect.x, y = rect.y, w = rect.w, h = rect.h }
+end
+
+local function same_rect(a, b)
+  return a ~= nil and b ~= nil
+    and a.x == b.x and a.y == b.y
+    and a.w == b.w and a.h == b.h
+end
+
+local function normalise_tint(raw)
+  if raw == nil then
+    return nil
+  end
+  if type(raw) ~= "table" then
+    error("tint must be a table")
+  end
+  local tint = {}
+  for _, key in ipairs({ "r", "g", "b", "a" }) do
+    local value = raw[key]
+    if value ~= nil and not finite_number(value) then
+      error("tint." .. key .. " must be a finite number")
+    end
+    tint[key] = value
+  end
+  tint.r = tint.r or 1
+  tint.g = tint.g or 1
+  tint.b = tint.b or 1
+  tint.a = tint.a or 1
+  return tint
+end
+
+local function string_array(raw, name)
+  if raw == nil then
+    return {}
+  end
+  if type(raw) ~= "table" then
+    error(name .. " must be an array")
+  end
+  local result = {}
+  for index, value in ipairs(raw) do
+    if type(value) ~= "string" then
+      error(name .. "[" .. index .. "] must be a string")
+    end
+    result[#result + 1] = value
+  end
+  return result
+end
+
+-- Rect coordinates are top-left plus size. Tile bounds are inclusive;
+-- chunk bounds are the chunks those tiles occupy.
+local function tile_bounds(rect)
+  local x0 = math.floor(rect.x)
+  local y0 = math.floor(rect.y)
+  local x1 = math.ceil(rect.x + rect.w) - 1
+  local y1 = math.ceil(rect.y + rect.h) - 1
+  return x0, y0, x1, y1
+end
+
+local function chunk_bounds(rect)
+  local x0, y0, x1, y1 = tile_bounds(rect)
+  return math.floor(x0 / 32), math.floor(y0 / 32),
+    math.floor(x1 / 32), math.floor(y1 / 32)
+end
+
+local function chunk_status(surface, rect)
+  local force = game.forces.player
+  local cx0, cy0, cx1, cy1 = chunk_bounds(rect)
+  local total = 0
+  local generated = 0
+  local charted = 0
+  for cx = cx0, cx1 do
+    for cy = cy0, cy1 do
+      total = total + 1
+      local chunk = { x = cx, y = cy }
+      if surface.is_chunk_generated(chunk) then
+        generated = generated + 1
+      end
+      if force ~= nil and force.is_chunk_charted(surface, chunk) then
+        charted = charted + 1
+      end
+    end
+  end
+  return { total = total, generated = generated, charted = charted }
+end
+
+local function missing_chunks(surface, rect)
+  local cx0, cy0, cx1, cy1 = chunk_bounds(rect)
+  local missing = {}
+  for cx = cx0, cx1 do
+    for cy = cy0, cy1 do
+      if not surface.is_chunk_generated({ x = cx, y = cy }) then
+        missing[#missing + 1] = { x = cx, y = cy }
+      end
+    end
+  end
+  return missing
+end
+
+-- Lab-tile generation expands requests by three chunks on every side (S5).
+-- Pick a radius that covers the rect, then verify the exact chunk set and
+-- fill any misses. The same routine is used once for a plaza and once per
+-- zone, never once per tile.
+local function generate_chunks(surface, rect)
+  local cx0, cy0, cx1, cy1 = chunk_bounds(rect)
+  local width = cx1 - cx0 + 1
+  local height = cy1 - cy0 + 1
+  local radius = math.max(0, math.ceil((math.max(width, height) - 7) / 2))
+  local center_x = math.floor((cx0 + cx1) / 2)
+  local center_y = math.floor((cy0 + cy1) / 2)
+
+  surface.request_to_generate_chunks({ x = center_x * 32, y = center_y * 32 }, radius)
+  surface.force_generate_chunk_requests()
+
+  for _ = 1, 4 do
+    local missing = missing_chunks(surface, rect)
+    if #missing == 0 then
+      return chunk_status(surface, rect).generated
+    end
+    for _, chunk in ipairs(missing) do
+      surface.request_to_generate_chunks({ x = chunk.x * 32, y = chunk.y * 32 }, 0)
+    end
+    surface.force_generate_chunk_requests()
+  end
+
+  local remaining = #missing_chunks(surface, rect)
+  if remaining > 0 then
+    error("could not generate " .. remaining .. " zone chunks")
+  end
+  return chunk_status(surface, rect).generated
+end
+
+local function chart_rect(surface, rect)
+  local x0, y0, x1, y1 = tile_bounds(rect)
+  local force = game.forces.player
+  if force == nil then
+    error("player force is missing")
+  end
+  force.chart(surface, { { x0, y0 }, { x1 + 1, y1 + 1 } })
+end
+
+local function paint_rect(surface, rect, clear)
+  local x0, y0, x1, y1 = tile_bounds(rect)
+  local tiles = {}
+  for x = x0, x1 do
+    for y = y0, y1 do
+      local name = LAB_TILE
+      if not clear then
+        if x == x0 or y == y0 then
+          name = DISTRICT_BORDER_LEFT
+        elseif x == x1 or y == y1 then
+          name = DISTRICT_BORDER_RIGHT
+        else
+          name = DISTRICT_TILE
+        end
+      end
+      tiles[#tiles + 1] = { name = name, position = { x = x, y = y } }
+    end
+  end
+  if #tiles > 0 then
+    surface.set_tiles(tiles)
+  end
+  return #tiles
+end
+
+local function render_object(id)
+  if id == nil then
+    return nil
+  end
+  local object = rendering.get_object_by_id(id)
+  if object ~= nil and object.valid then
+    return object
+  end
+  return nil
+end
+
+local function destroy_render(id)
+  local object = render_object(id)
+  if object ~= nil then
+    object.destroy()
+  end
+end
+
+local function update_text_object(surface, id, text, target, color, scale)
+  local object = render_object(id)
+  if object == nil then
+    object = rendering.draw_text({
+      text = text,
+      surface = surface,
+      target = target,
+      color = color,
+      scale = scale,
+      alignment = "center",
+    })
+    return object.id
+  end
+
+  object.text = text
+  object.target = target
+  object.color = color
+  object.scale = scale
+  return id
+end
+
+local function plaza_text(ctx, record)
+  local lines = { record.label ~= nil and record.label ~= "" and record.label or ctx }
+  local state = record.state
+  if state ~= nil then
+    lines[#lines + 1] = state.server_version ~= "" and state.server_version or "unknown version"
+    lines[#lines + 1] = (state.mode ~= "" and state.mode or "observe")
+      .. " | " .. (state.connected and "connected" or "disconnected")
+    if not state.connected then
+      lines[#lines + 1] = "INTENTS FROZEN"
+    end
+  end
+  return table.concat(lines, "\n")
+end
+
+local function update_plaza(ctx, surface, record)
+  local state = record.state
+  local color = { r = 0.45, g = 0.85, b = 1.0, a = 1 }
+  if state ~= nil and not state.connected then
+    color = { r = 1.0, g = 0.35, b = 0.25, a = 1 }
+  end
+  local text = plaza_text(ctx, record)
+  record.plaza_text = text
+  record.plaza_render_id = update_text_object(
+    surface,
+    record.plaza_render_id,
+    text,
+    PLAZA_TARGET,
+    color,
+    1.25
+  )
+end
+
+local function surface_record(ctx, label)
+  local record = storage.surfaces[ctx]
+  if record == nil then
+    record = {
+      ctx = ctx,
+      name = "kt:" .. ctx,
+      label = label ~= nil and label or ctx,
+      generation_calls = 0,
+      chart_calls = 0,
+      generated_chunks = 0,
+      chart_requested = false,
+      world_initialized = false,
+    }
+    storage.surfaces[ctx] = record
+  elseif label ~= nil then
+    record.label = label
+  end
+  return record
+end
+
+local function ensure_surface(ctx, label)
+  local record = surface_record(ctx, label)
+  local surface = game.surfaces[record.name]
+  if surface == nil then
+    surface = game.create_surface(record.name)
+  end
+
+  local settings = surface.map_gen_settings
+  settings.no_enemies_mode = true
+  settings.peaceful_mode = true
+  settings.autoplace_controls = settings.autoplace_controls or {}
+  settings.autoplace_controls["enemy-base"] = { frequency = 0, size = 0, richness = 0 }
+  surface.map_gen_settings = settings
+  surface.generate_with_lab_tiles = true
+  surface.always_day = true
+  surface.peaceful_mode = true
+
+  if not record.world_initialized or record.surface_index ~= surface.index then
+    record.generated_chunks = generate_chunks(surface, PLAZA_RECT)
+    record.generation_calls = (record.generation_calls or 0) + 1
+    chart_rect(surface, PLAZA_RECT)
+    record.chart_calls = (record.chart_calls or 0) + 1
+    record.chart_requested = true
+    record.world_initialized = true
+  end
+  record.surface_index = surface.index
+
+  -- Map-gen settings only affect new chunks. Remove any pre-existing enemies
+  -- when adopting a surface as well.
+  if surface.count_entities_filtered({ force = "enemy" }) > 0 then
+    for _, entity in ipairs(surface.find_entities_filtered({ force = "enemy" })) do
+      if entity.valid then
+        entity.destroy()
+      end
+    end
+  end
+
+  update_plaza(ctx, surface, record)
+  return surface, record
+end
+
+local function any_context_disconnected()
+  for _, record in pairs(storage.surfaces) do
+    if record.state ~= nil and record.state.connected == false then
+      return true
+    end
+  end
+  return false
+end
+
+local function context_state_dump(ctx, record)
+  if record == nil or record.state == nil then
+    return JSON_NULL
+  end
+  return {
+    ctx = ctx,
+    connected = record.state.connected == true,
+    server_version = record.state.server_version or "",
+    mode = record.state.mode or "",
+    frozen = record.state.frozen == true,
+  }
+end
+
+local function plaza_dump(record)
+  if record == nil or record.plaza_text == nil then
+    return JSON_NULL
+  end
+  local object = render_object(record.plaza_render_id)
+  return {
+    text = record.plaza_text,
+    render_id = record.plaza_render_id or JSON_NULL,
+    valid = object ~= nil,
+    visible = object ~= nil,
+  }
+end
+
+local function surface_dump(ctx)
+  local record = storage.surfaces[ctx]
+  if record == nil then
+    return JSON_NULL
+  end
+
+  local result = {
+    ctx = ctx,
+    name = record.name,
+    surface = record.name,
+    label = record.label or "",
+    exists = game.surfaces[record.name] ~= nil,
+    generation_calls = record.generation_calls or 0,
+    chart_calls = record.chart_calls or 0,
+    chart_requested = record.chart_requested == true,
+    world_initialized = record.world_initialized == true,
+    state = context_state_dump(ctx, record),
+    plaza = plaza_dump(record),
+  }
+
+  local surface = game.surfaces[record.name]
+  if surface == nil then
+    return result
+  end
+
+  local settings = surface.map_gen_settings
+  local enemy_count = surface.count_entities_filtered({ force = "enemy" })
+  local plot = surface.count_tiles_filtered({ name = DISTRICT_TILE })
+  local border_left = surface.count_tiles_filtered({ name = DISTRICT_BORDER_LEFT })
+  local border_right = surface.count_tiles_filtered({ name = DISTRICT_BORDER_RIGHT })
+  local plaza_chunks = chunk_status(surface, PLAZA_RECT)
+
+  result.lab_tiles = surface.generate_with_lab_tiles == true
+  result.always_day = surface.always_day == true
+  result.darkness = surface.darkness
+  result.peaceful_mode = surface.peaceful_mode == true
+  result.no_enemies_mode = settings.no_enemies_mode == true
+  result.enemy_count = enemy_count
+  result.no_enemies = result.no_enemies_mode and enemy_count == 0
+  result.generated_chunks = record.generated_chunks or plaza_chunks.generated
+  result.chunks_generated = plaza_chunks.generated
+  result.chunks_charted = plaza_chunks.charted
+  result.chunks_total = plaza_chunks.total
+  result.plaza_chunks = plaza_chunks
+  result.chunks = {
+    total = plaza_chunks.total,
+    generated = plaza_chunks.generated,
+    charted = plaza_chunks.charted,
+    generation_calls = record.generation_calls or 0,
+    chart_calls = record.chart_calls or 0,
+    chart_requested = record.chart_requested == true,
+  }
+  result.tile_counts = {
+    lab = surface.count_tiles_filtered({ name = LAB_TILE }),
+    district = plot + border_left + border_right,
+    plot = plot,
+    border = border_left + border_right,
+    border_left = border_left,
+    border_right = border_right,
+  }
+  result.chart_tags = #(game.forces.player.find_chart_tags(surface))
+  return result
+end
+
+local function zone_dump(ctx, id, zone)
   local rect = zone.rect or {}
   local x = tonumber(rect.x) or 0
   local y = tonumber(rect.y) or 0
+  local w = tonumber(rect.w) or 0
+  local h = tonumber(rect.h) or 0
   local kind = zone.kind or "zone"
+  local surface = game.surfaces["kt:" .. ctx]
+
+  local tiles = JSON_NULL
+  if surface ~= nil then
+    local sample_rect = zone.painted_rect or { x = x, y = y, w = w, h = h }
+    local x0, y0, x1, y1 = tile_bounds(sample_rect)
+    local center_x = math.floor((x0 + x1) / 2)
+    local center_y = math.floor((y0 + y1) / 2)
+    tiles = {
+      painted = zone.painted_rect ~= nil,
+      paint_calls = zone.paint_calls or 0,
+      plot = DISTRICT_TILE,
+      border = DISTRICT_BORDER_LEFT,
+      corner = surface.get_tile(x0, y0).name,
+      inside = surface.get_tile(x0 + 1, y0 + 1).name,
+      center = surface.get_tile(center_x, center_y).name,
+    }
+  end
+
+  local nameplate = JSON_NULL
+  local nameplate_object = render_object(zone.nameplate_render_id)
+  if zone.nameplate_render_id ~= nil or zone.nameplate_text ~= nil then
+    nameplate = {
+      text = zone.nameplate_text or "",
+      render_id = zone.nameplate_render_id or JSON_NULL,
+      valid = nameplate_object ~= nil,
+      target = zone.nameplate_target or JSON_NULL,
+    }
+  end
+
+  local map_tag = JSON_NULL
+  local tag = zone.map_tag
+  if tag ~= nil and tag.valid then
+    local position = tag.position
+    map_tag = {
+      text = tag.text,
+      tag_number = tag.tag_number,
+      valid = true,
+      position = { x = position.x, y = position.y },
+    }
+  elseif zone.map_tag_text ~= nil then
+    map_tag = {
+      text = zone.map_tag_text,
+      valid = false,
+      position = zone.map_tag_position or JSON_NULL,
+    }
+  end
+
+  local chunk_rect = zone.charted_rect or zone.prepared_rect or { x = x, y = y, w = w, h = h }
+  local chunks = { total = 0, generated = 0, charted = 0 }
+  if surface ~= nil then
+    chunks = chunk_status(surface, chunk_rect)
+  end
+  chunks.prepared = zone.prepared_rect ~= nil
+  chunks.chart_requested = zone.chart_requested == true
+  chunks.generation_calls = zone.generation_calls or 0
+  chunks.chart_calls = zone.chart_calls or 0
 
   return {
     id = id,
     key = id,
     kind = kind,
     proto = kind,
+    surface = "kt:" .. ctx,
     rect = {
       x = x,
       y = y,
-      w = tonumber(rect.w) or 0,
-      h = tonumber(rect.h) or 0,
+      w = w,
+      h = h,
     },
     position = { x = x, y = y },
     label = zone.label or "",
@@ -265,6 +772,11 @@ local function zone_dump(id, zone)
     gen = zone.gen,
     flags = json_array(zone.flags),
     tint = zone.tint,
+    render_ids = zone.render_ids or JSON_NULL,
+    tiles = tiles,
+    nameplate = nameplate,
+    map_tag = map_tag,
+    chunks = chunks,
   }
 end
 
@@ -301,7 +813,7 @@ local function build_dump(context, cursor_argument)
       end
     else
       local id = zone_keys[index - #entity_keys]
-      zones[#zones + 1] = zone_dump(id, zone_map[id])
+      zones[#zones + 1] = zone_dump(context, id, zone_map[id])
     end
   end
 
@@ -314,6 +826,8 @@ local function build_dump(context, cursor_argument)
     ctx = context,
     generation = storage.generation[context] or 0,
     frozen = storage.frozen == true,
+    surface = surface_dump(context),
+    ctx_state = context_state_dump(context, storage.surfaces[context]),
     entities = json_array(entities),
     zones = json_array(zones),
     storage = storage_summary(context),
@@ -323,6 +837,271 @@ local function build_dump(context, cursor_argument)
     done = next_cursor == nil,
   }
 end
+
+local function paint_zone(surface, zone)
+  if zone.painted_rect ~= nil and same_rect(zone.painted_rect, zone.rect) then
+    return
+  end
+  if zone.painted_rect ~= nil then
+    paint_rect(surface, zone.painted_rect, true)
+  end
+  paint_rect(surface, zone.rect, false)
+  zone.painted_rect = copy_rect(zone.rect)
+  zone.paint_calls = (zone.paint_calls or 0) + 1
+end
+
+local function prepare_zone_chunks(surface, zone)
+  if zone.prepared_rect == nil or not same_rect(zone.prepared_rect, zone.rect) then
+    zone.generated_chunks = generate_chunks(surface, zone.rect)
+    zone.generation_calls = (zone.generation_calls or 0) + 1
+    zone.prepared_rect = copy_rect(zone.rect)
+  end
+
+  if zone.charted_rect == nil or not same_rect(zone.charted_rect, zone.rect) then
+    chart_rect(surface, zone.rect)
+    zone.chart_calls = (zone.chart_calls or 0) + 1
+    zone.chart_requested = true
+    zone.charted_rect = copy_rect(zone.rect)
+  end
+end
+
+local function update_zone_nameplate(surface, zone)
+  local label = zone.label ~= nil and zone.label ~= "" and zone.label or zone.id
+  local target = {
+    x = zone.rect.x + zone.rect.w / 2,
+    y = zone.rect.y - 0.5,
+  }
+  local color = zone.tint or { r = 1, g = 1, b = 1, a = 1 }
+  zone.nameplate_text = label
+  zone.nameplate_target = target
+  zone.nameplate_render_id = update_text_object(
+    surface,
+    zone.nameplate_render_id,
+    label,
+    target,
+    color,
+    1.0
+  )
+  zone.render_ids = zone.render_ids or {}
+  zone.render_ids.nameplate = zone.nameplate_render_id
+end
+
+local function update_zone_map_tag(surface, zone)
+  local label = zone.label ~= nil and zone.label ~= "" and zone.label or zone.id
+  local position = {
+    x = zone.rect.x + zone.rect.w / 2,
+    y = zone.rect.y + zone.rect.h / 2,
+  }
+  local force = game.forces.player
+  if force == nil then
+    error("player force is missing")
+  end
+
+  local tag = zone.map_tag
+  if tag ~= nil and not tag.valid then
+    tag = nil
+    zone.map_tag = nil
+  end
+  if tag ~= nil then
+    tag.text = label
+    tag.position = position
+  else
+    tag = force.add_chart_tag(surface, { position = position, text = label })
+    zone.map_tag = tag
+  end
+  zone.map_tag_text = label
+  zone.map_tag_position = position
+  zone.render_ids = zone.render_ids or {}
+  zone.render_ids.map_tag = tag ~= nil and tag.valid and tag.tag_number or nil
+end
+
+local function remove_zone(ctx, id)
+  local zone_map = storage.zones[ctx]
+  if zone_map == nil then
+    return
+  end
+  local zone = zone_map[id]
+  if zone == nil then
+    return
+  end
+
+  local surface = game.surfaces["kt:" .. ctx]
+  if surface ~= nil and zone.painted_rect ~= nil then
+    paint_rect(surface, zone.painted_rect, true)
+  end
+  destroy_render(zone.nameplate_render_id)
+  if zone.map_tag ~= nil and zone.map_tag.valid then
+    zone.map_tag.destroy()
+  end
+  zone_map[id] = nil
+end
+
+local function handle_surface_ensure(op)
+  local ctx = require_ctx(op)
+  local label = string_field(op.label, nil, "label")
+  ensure_surface(ctx, label)
+  return true
+end
+
+local function handle_ctx_state(op)
+  local ctx = require_ctx(op)
+  if type(op.connected) ~= "boolean" then
+    error("ctx.state requires a boolean connected")
+  end
+  local server_version = string_field(op.server_version, "", "server_version")
+  local mode = string_field(op.mode, "", "mode")
+  local surface, record = ensure_surface(ctx, nil)
+
+  record.state = {
+    connected = op.connected,
+    server_version = server_version,
+    mode = mode,
+    frozen = not op.connected,
+  }
+  storage.frozen = any_context_disconnected()
+  update_plaza(ctx, surface, record)
+  return true
+end
+
+local function handle_zone_upsert(op)
+  local ctx = require_ctx(op)
+  if type(op.id) ~= "string" or op.id == "" then
+    error("zone.upsert requires a non-empty id")
+  end
+  local kind = string_field(op.kind, "zone", "kind")
+  local rect = normalise_rect(op.rect)
+  local label = string_field(op.label, "", "label")
+  local tint = normalise_tint(op.tint)
+  local flags = string_array(op.flags, "flags")
+
+  local surface = ensure_surface(ctx, nil)
+  local zone_map = storage.zones[ctx]
+  if zone_map == nil then
+    zone_map = {}
+    storage.zones[ctx] = zone_map
+  end
+
+  local zone = zone_map[op.id]
+  if zone == nil then
+    zone = {
+      id = op.id,
+      status = "present",
+      badges = {},
+    }
+    zone_map[op.id] = zone
+  end
+
+  zone.kind = kind
+  zone.rect = rect
+  zone.label = label
+  zone.tint = tint
+  zone.flags = flags
+
+  prepare_zone_chunks(surface, zone)
+  paint_zone(surface, zone)
+  update_zone_nameplate(surface, zone)
+  update_zone_map_tag(surface, zone)
+  return true
+end
+
+local function handle_zone_remove(op)
+  local ctx = require_ctx(op)
+  if type(op.id) ~= "string" or op.id == "" then
+    error("zone.remove requires a non-empty id")
+  end
+  remove_zone(ctx, op.id)
+  return true
+end
+
+local op_handlers = {
+  ["surface.ensure"] = handle_surface_ensure,
+  ["ctx.state"] = handle_ctx_state,
+  ["zone.upsert"] = handle_zone_upsert,
+  ["zone.remove"] = handle_zone_remove,
+}
+
+local function apply_op(op)
+  if type(op) ~= "table" then
+    error("op must be an object")
+  end
+  local name = op.op
+  if type(name) ~= "string" or name == "" then
+    error("op is missing its discriminator")
+  end
+  local handler = op_handlers[name]
+  if handler == nil then
+    error("unknown op \"" .. name .. "\"")
+  end
+  return handler(op)
+end
+
+commands.add_command("kt-apply", "Apply a protocol envelope (RCON only)", function(event)
+  if reject_player(event) then
+    return
+  end
+
+  local ok, reply = pcall(function()
+    ensure_storage()
+    local parameter = (event.parameter or ""):match("^%s*(.-)%s*$")
+    if parameter == "" then
+      error("usage: /kt-apply <payload>")
+    end
+
+    local decoded = helpers.decode_string(parameter)
+    if decoded == nil then
+      error("payload is not zlib/base64")
+    end
+    local envelope = helpers.json_to_table(decoded)
+    if type(envelope) ~= "table" then
+      error("payload is not a JSON envelope")
+    end
+
+    local seq = tonumber(envelope.seq) or 0
+    if envelope.v ~= PROTOCOL_MAJOR then
+      return {
+        seq = seq,
+        applied = 0,
+        errors = json_array({
+          { op = 0, message = "protocol version mismatch: mod speaks "
+            .. PROTOCOL_MAJOR .. ", payload has " .. tostring(envelope.v) },
+        }),
+      }
+    end
+    if type(envelope.ops) ~= "table" then
+      return {
+        seq = seq,
+        applied = 0,
+        errors = json_array({ { op = 0, message = "envelope ops must be an array" } }),
+      }
+    end
+
+    local applied = 0
+    local errors = {}
+    for index, op in ipairs(envelope.ops) do
+      local op_ok, err = pcall(apply_op, op)
+      if op_ok then
+        applied = applied + 1
+      else
+        errors[#errors + 1] = { op = index, message = tostring(err) }
+      end
+    end
+
+    return {
+      seq = seq,
+      applied = applied,
+      errors = json_array(errors),
+    }
+  end)
+
+  if not ok then
+    reply = {
+      seq = 0,
+      applied = 0,
+      errors = json_array({ { op = 0, message = tostring(reply) } }),
+    }
+  end
+  rcon.print(json_encode(reply))
+end)
 
 commands.add_command("kt-hello", "Return mod and protocol versions (RCON only)", function(event)
   if reject_player(event) then
