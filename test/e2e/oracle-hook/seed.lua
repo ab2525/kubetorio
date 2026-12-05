@@ -115,3 +115,31 @@ commands.add_command("kt-oracle-seed", "Seed storage for the /kt-dump test", fun
     rcon.print(helpers.table_to_json({ ok = false, error = tostring(err) }))
   end
 end)
+
+-- Simulate a player join/leave without a connected client. It calls the
+-- same local enqueue functions as the real on_player_* handlers, so the
+-- headless test can verify the production outbox path and /kt-poll drain.
+commands.add_command("kt-oracle-player-event", "Simulate player.join/player.leave for the outbox test", function(event)
+  if event.player_index ~= nil then
+    return
+  end
+
+  local ok, err = pcall(function()
+    local data = helpers.json_to_table(event.parameter or "")
+    if type(data) ~= "table" then
+      error("event payload is not valid JSON")
+    end
+    if data.event == "player.join" then
+      enqueue_player_join(data.player)
+    elseif data.event == "player.leave" then
+      enqueue_player_leave(data.player)
+    else
+      error("event must be player.join or player.leave")
+    end
+    rcon.print(helpers.table_to_json({ ok = true, outbox = #storage.outbox }))
+  end)
+
+  if not ok then
+    rcon.print(helpers.table_to_json({ ok = false, error = tostring(err) }))
+  end
+end)

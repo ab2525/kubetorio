@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ab2525/kubetorio/bridge/internal/oracle"
+	"github.com/ab2525/kubetorio/bridge/internal/protocol"
 )
 
 type pendingSeed struct {
@@ -167,6 +169,101 @@ func TestHeadlessOracle(t *testing.T) {
 	want := snapshotFromSeed(seed)
 	if err := oracle.Compare(got, want); err != nil {
 		t.Fatalf("dump does not match seeded world: %v", err)
+	}
+
+	testOutboxRoundTrip(t, server, seed)
+}
+
+func testOutboxRoundTrip(t *testing.T, server *Server, seed seedPayload) {
+	t.Helper()
+
+	// The seeded outbox proves the plain /kt-poll array decodes through the
+	// same protocol path the bridge uses. Draining must empty it.
+	seeded, err := server.PollEvents()
+	if err != nil {
+		t.Fatalf("poll seeded outbox: %v", err)
+	}
+	wantSeeded := []protocol.Event{
+		protocol.PlayerJoin{Player: "alice"},
+		protocol.PlayerLeave{Player: "bob"},
+	}
+	if !reflect.DeepEqual(seeded, wantSeeded) {
+		t.Fatalf("seeded /kt-poll events = %#v, want %#v", seeded, wantSeeded)
+	}
+
+	drained, err := server.PollEvents()
+	if err != nil {
+		t.Fatalf("poll drained outbox: %v", err)
+	}
+	if len(drained) != 0 {
+		t.Fatalf("drained /kt-poll events = %#v, want none", drained)
+	}
+	page, err := server.DumpPage(seed.Ctx, "")
+	if err != nil {
+		t.Fatalf("dump after outbox drain: %v", err)
+	}
+	if page.Storage.Outbox != 0 {
+		t.Fatalf("storage.outbox after drain = %d, want 0", page.Storage.Outbox)
+	}
+
+	// No graphical client exists in this harness. The test hook invokes the
+	// same enqueue functions the real join/leave handlers use, then the
+	// events must round-trip through /kt-poll in order.
+	simulate := func(eventName, player string, wantOutbox int) {
+		t.Helper()
+		payload, err := json.Marshal(map[string]string{"event": eventName, "player": player})
+		if err != nil {
+			t.Fatalf("marshal simulated event: %v", err)
+		}
+		raw, err := server.Execute("/kt-oracle-player-event " + string(payload))
+		if err != nil {
+			t.Fatalf("simulate %s: %v", eventName, err)
+		}
+		var ack struct {
+			OK     bool   `json:"ok"`
+			Outbox int    `json:"outbox"`
+			Error  string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimSpace(raw)), &ack); err != nil {
+			t.Fatalf("parse simulated event ack %q: %v", raw, err)
+		}
+		if !ack.OK {
+			t.Fatalf("simulate %s failed: %s", eventName, ack.Error)
+		}
+		if ack.Outbox != wantOutbox {
+			t.Fatalf("outbox after %s = %d, want %d", eventName, ack.Outbox, wantOutbox)
+		}
+	}
+
+	simulate(protocol.EventPlayerJoin, "alice", 1)
+	simulate(protocol.EventPlayerLeave, "alice", 2)
+
+	page, err = server.DumpPage(seed.Ctx, "")
+	if err != nil {
+		t.Fatalf("dump queued join/leave: %v", err)
+	}
+	if page.Storage.Outbox != 2 {
+		t.Fatalf("storage.outbox before join/leave poll = %d, want 2", page.Storage.Outbox)
+	}
+
+	joined, err := server.PollEvents()
+	if err != nil {
+		t.Fatalf("poll join/leave outbox: %v", err)
+	}
+	wantJoined := []protocol.Event{
+		protocol.PlayerJoin{Player: "alice"},
+		protocol.PlayerLeave{Player: "alice"},
+	}
+	if !reflect.DeepEqual(joined, wantJoined) {
+		t.Fatalf("join/leave events = %#v, want %#v", joined, wantJoined)
+	}
+
+	empty, err := server.PollEvents()
+	if err != nil {
+		t.Fatalf("poll after join/leave drain: %v", err)
+	}
+	if len(empty) != 0 {
+		t.Fatalf("events after second drain = %#v, want none", empty)
 	}
 }
 

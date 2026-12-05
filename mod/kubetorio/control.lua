@@ -108,6 +108,45 @@ end
 script.on_init(ensure_storage)
 script.on_configuration_changed(ensure_storage)
 
+-- Only events that originate in the game enter the outbox. Deterministic
+-- event handlers run on every peer, so every peer appends the same event to
+-- its own storage copy; /kt-poll drains each copy in the same command.
+local function enqueue_event(event)
+  ensure_storage()
+  storage.outbox[#storage.outbox + 1] = event
+end
+
+local function enqueue_player_join(player_name)
+  if type(player_name) ~= "string" or player_name == "" then
+    return
+  end
+  enqueue_event({ event = "player.join", player = player_name })
+end
+
+local function enqueue_player_leave(player_name)
+  if type(player_name) ~= "string" or player_name == "" then
+    return
+  end
+  enqueue_event({ event = "player.leave", player = player_name })
+end
+
+local function handle_player_joined(event)
+  local player = game.get_player(event.player_index)
+  if player ~= nil then
+    enqueue_player_join(player.name)
+  end
+end
+
+local function handle_player_left(event)
+  local player = game.get_player(event.player_index)
+  if player ~= nil then
+    enqueue_player_leave(player.name)
+  end
+end
+
+script.on_event(defines.events.on_player_joined_game, handle_player_joined)
+script.on_event(defines.events.on_player_left_game, handle_player_left)
+
 local function generation_map()
   local generations = {}
   for context, generation in pairs(storage.generation or {}) do
@@ -296,6 +335,24 @@ commands.add_command("kt-hello", "Return mod and protocol versions (RCON only)",
     protocol_version = PROTOCOL_VERSION,
     generations = generation_map(),
   }))
+end)
+
+commands.add_command("kt-poll", "Return and clear queued game events (RCON only)", function(event)
+  if reject_player(event) then
+    return
+  end
+
+  local ok, payload = pcall(function()
+    ensure_storage()
+    return json_encode(json_array(storage.outbox))
+  end)
+  if not ok then
+    rcon.print(json_encode({ error = tostring(payload) }))
+    return
+  end
+
+  storage.outbox = {}
+  rcon.print(payload)
 end)
 
 commands.add_command("kt-dump", "Dump one context's tracked entities and zones (RCON only)", function(event)
