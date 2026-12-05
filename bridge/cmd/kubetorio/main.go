@@ -1,11 +1,12 @@
 // Command kubetorio is the bridge between a Factorio headless server and
-// Kubernetes. This is the M0 skeleton: it performs the /kt-hello handshake;
-// informers, the world model and the RCON reconciler arrive with the
+// Kubernetes. It performs the /kt-hello handshake and polls the mod outbox;
+// informers, the world model and the RCON reconciler arrive with later
 // milestone tickets.
 package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ab2525/kubetorio/bridge/internal/poller"
 	"github.com/ab2525/kubetorio/bridge/internal/protocol"
 	"github.com/ab2525/kubetorio/bridge/internal/rcon"
 )
@@ -21,8 +23,9 @@ import (
 const version = "0.0.0-dev"
 
 const (
-	defaultRCONAddr = "127.0.0.1:27015"
-	retryInterval   = 2 * time.Second
+	defaultRCONAddr     = "127.0.0.1:27015"
+	defaultPollInterval = poller.DefaultInterval
+	retryInterval       = 2 * time.Second
 )
 
 type rconOptions struct {
@@ -30,6 +33,7 @@ type rconOptions struct {
 	password     string
 	timeout      time.Duration
 	maxPacketLen int
+	pollInterval time.Duration
 }
 
 func run(w io.Writer) {
@@ -70,7 +74,7 @@ func printUsage(w io.Writer) {
 Usage:
   kubetorio                 print the bridge version
   kubetorio hello [flags]   call /kt-hello and print the JSON reply
-  kubetorio run [flags]     handshake, then run until interrupted
+  kubetorio run [flags]     handshake, poll events until interrupted
 
 RCON flags:
   --rcon-addr string        Factorio RCON address (env KUBETORIO_RCON_ADDR, default "127.0.0.1:27015")
@@ -79,7 +83,9 @@ RCON flags:
   --rcon-max-packet-size int
                             maximum RCON packet size in bytes (default 1048586)
 
-hello also accepts --wait duration to retry connecting until the timeout.`)
+run also accepts --poll-interval duration (env KUBETORIO_POLL_INTERVAL,
+default 250ms) and polls /kt-poll for game events. hello also accepts --wait
+duration to retry connecting until the timeout.`)
 }
 
 func addRCONFlags(fs *flag.FlagSet, opts *rconOptions) {
@@ -124,6 +130,7 @@ func runCommand(args []string, stdout io.Writer) error {
 	opts := rconOptions{}
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	addRCONFlags(fs, &opts)
+	fs.DurationVar(&opts.pollInterval, "poll-interval", envDurationOrDefault("KUBETORIO_POLL_INTERVAL", defaultPollInterval), "interval between /kt-poll calls")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -150,8 +157,26 @@ func runCommand(args []string, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "kubetorio bridge %s: mod %s %s, protocol %s\n",
 		version, hello.Mod, hello.ModVersion, hello.ProtocolVersion)
 
-	<-ctx.Done()
-	return nil
+	interval := opts.pollInterval
+	if interval <= 0 {
+		interval = defaultPollInterval
+	}
+	eventPoller := &poller.Poller{
+		Client:   client,
+		Interval: interval,
+		Handle: func(events []protocol.Event) {
+			for _, event := range events {
+				raw, err := json.Marshal(event)
+				if err != nil {
+					fmt.Fprintf(stdout, "event %s: encode: %v\n", event.EventName(), err)
+					continue
+				}
+				fmt.Fprintln(stdout, string(raw))
+			}
+		},
+	}
+	fmt.Fprintf(stdout, "polling %s every %s\n", poller.PollCommand, interval)
+	return eventPoller.Run(ctx)
 }
 
 func dial(ctx context.Context, opts rconOptions, retry bool) (*rcon.Client, error) {
@@ -188,4 +213,16 @@ func envOrDefault(key, fallback string) string {
 		return value
 	}
 	return fallback
+}
+
+func envDurationOrDefault(key string, fallback time.Duration) time.Duration {
+	value := os.Getenv(key)
+	if value == "" {
+		return fallback
+	}
+	parsed, err := time.ParseDuration(value)
+	if err != nil {
+		return fallback
+	}
+	return parsed
 }

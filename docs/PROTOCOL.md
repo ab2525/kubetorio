@@ -250,7 +250,7 @@ End mark-and-sweep: remove anything not touched in this generation.
 
 ## Events (mod to bridge)
 
-Events are queued in `storage.outbox` and returned and cleared by `/kt-poll`. Results of bridge commands are not events; they arrive in that command's reply.
+Events are queued in `storage.outbox` and returned and cleared by `/kt-poll`. A poll replies with a JSON array in queue order and clears the outbox in the same command; an empty outbox replies `[]`. Only things that originate in the game are queued. Results of bridge commands are not events; they arrive in that command's reply.
 
 ### `intent`
 

@@ -76,7 +76,7 @@ func Markdown() string {
 	}
 
 	b.WriteString("## Events (mod to bridge)\n\n")
-	b.WriteString("Events are queued in `storage.outbox` and returned and cleared by `/kt-poll`. Results of bridge commands are not events; they arrive in that command's reply.\n\n")
+	b.WriteString("Events are queued in `storage.outbox` and returned and cleared by `/kt-poll`. A poll replies with a JSON array in queue order and clears the outbox in the same command; an empty outbox replies `[]`. Only things that originate in the game are queued. Results of bridge commands are not events; they arrive in that command's reply.\n\n")
 	for _, event := range EventSpecs() {
 		fmt.Fprintf(&b, "### `%s`\n\n%s\n\n", event.Name, event.Description)
 		writeFieldTable(&b, event.Fields)
