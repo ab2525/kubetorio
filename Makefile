@@ -16,7 +16,7 @@ RCON_PASSWORD ?= kubetorio
 GAME_PASSWORD ?= kubetorio
 KIND_CLUSTER ?= kubetorio
 
-.PHONY: build test lint fmt mod-zip image dev protocol-docs
+.PHONY: build test lint fmt mod-zip image dev e2e protocol-docs
 
 build:
 	cd $(BRIDGE_DIR) && $(GO) build -o bin/kubetorio ./cmd/kubetorio
@@ -42,6 +42,11 @@ mod-zip:
 
 image:
 	docker build --platform linux/amd64 -t $(FACTORIO_IMAGE) -f deploy/compose/Dockerfile.factorio .
+
+e2e: build mod-zip image
+	cd $(BRIDGE_DIR) && KUBETORIO_FACTORIO_IMAGE="$(FACTORIO_IMAGE)" \
+		KUBETORIO_MOD_ZIP="../$(MOD_ZIP)" \
+		$(GO) test ./internal/headless -run TestHeadlessOracle -count=1 -v
 
 dev: mod-zip
 	@command -v docker >/dev/null 2>&1 || { echo "docker is required for make dev"; exit 1; }

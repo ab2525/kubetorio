@@ -23,7 +23,10 @@ bridge (spec §2–3).
 - **Package management:** Go modules; Make is the task entry point
   (`docs/decisions/0003-package-management-go-modules-and-make.md`).
 - **Tests:** Go tests (`go test`) for the bridge; mod and end-to-end tests run
-  against headless Factorio in later milestones (decisions 0001 and 0005).
+  against headless Factorio (decisions 0001 and 0005). The Go oracle harness
+  in `bridge/internal/headless` starts the pinned image and drives it over
+  RCON, with dump parsing/comparison in `bridge/internal/oracle`; the older
+  shell smoke tests remain in `test/e2e`.
 - **Lint/format:** gofmt + go vet
   (`docs/decisions/0004-formatting-and-lint-gofmt-and-go-vet.md`).
 - **CI:** GitHub Actions runs build, test and lint on every pull request and
@@ -45,20 +48,23 @@ make fmt     # gofmt -w
 make protocol-docs # regenerate docs/PROTOCOL.md from internal/protocol
 make mod-zip # dist/kubetorio_<version>.zip from mod/kubetorio
 make image   # build the pinned headless Factorio image
+make e2e     # build the mod and pinned image, run the Go headless RCON oracle
 make dev     # kind + demo manifests + mod zip + server (RCON loopback) + bridge
 ```
 
-`make e2e` and `make bench` arrive with later milestone tickets. The headless
-smoke test that CI runs is `test/e2e/kt-hello.sh`.
+`make bench` arrives with later milestone tickets. The headless smoke tests
+are `test/e2e/kt-hello.sh` and the Go oracle harness in
+`bridge/internal/headless`; CI runs both, and `make e2e` runs the Go harness.
 
 ## Layout
 
 ```
-bridge/                   Go module: cmd/kubetorio, internal/rcon, internal/protocol
+bridge/                   Go module: cmd/kubetorio, internal/rcon, internal/protocol,
+                          internal/oracle, internal/headless
 mod/kubetorio/            Factorio mod: info.json, data.lua, control.lua, settings.lua
 deploy/compose/           pinned headless image, mod-list, server-settings, dev stack
 test/fixtures/demo/       demo manifests applied by make dev
-test/e2e/                 headless RCON smoke test used by CI
+test/e2e/                 headless RCON smoke tests and oracle seed hook
 docs/DECISIONS.md         resolved VERIFY items and version pins
 docs/PROTOCOL.md          generated protocol reference (make protocol-docs)
 docs/spikes/              M0 spike write-ups (later tickets)
