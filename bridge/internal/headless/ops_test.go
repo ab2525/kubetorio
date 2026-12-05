@@ -16,7 +16,7 @@ import (
 	"github.com/ab2525/kubetorio/bridge/internal/protocol"
 )
 
-func TestHeadlessSurfaceZoneOps(t *testing.T) {
+func TestHeadlessKUB38SurfaceZoneOps(t *testing.T) {
 	if testing.Short() {
 		t.Skip("headless integration test skipped in short mode")
 	}
@@ -55,14 +55,14 @@ func TestHeadlessSurfaceZoneOps(t *testing.T) {
 		Flags: []string{"protected"},
 	}
 
-	reply := applyOps(t, server, 41,
+	reply := kub38ApplyOps(t, server, 41,
 		protocol.SurfaceEnsure{Ctx: kubeContext, Label: "Ops Test"},
 		protocol.CtxState{Ctx: kubeContext, Connected: true, ServerVersion: "v1.31.0", Mode: "observe"},
 		zone,
 	)
-	assertApply(t, reply, 41, 3)
+	kub38AssertApply(t, reply, 41, 3)
 
-	snapshot := dumpSnapshot(t, server, kubeContext)
+	snapshot := kub38DumpSnapshot(t, server, kubeContext)
 	if snapshot.Surface == nil {
 		t.Fatal("surface is missing from /kt-dump")
 	}
@@ -104,19 +104,19 @@ func TestHeadlessSurfaceZoneOps(t *testing.T) {
 	if !ok {
 		t.Fatalf("zone %q is missing", zoneID)
 	}
-	assertZoneRender(t, gotZone, "Demo")
+	kub38AssertZoneRender(t, gotZone, "Demo")
 
 	// Re-applying the same ops must not generate/chart/paint twice or recreate
 	// the nameplate/map tag.
 	nameplateID := gotZone.Nameplate.RenderID
 	tagNumber := gotZone.MapTag.TagNumber
-	reply = applyOps(t, server, 41,
+	reply = kub38ApplyOps(t, server, 41,
 		protocol.SurfaceEnsure{Ctx: kubeContext, Label: "Ops Test"},
 		protocol.CtxState{Ctx: kubeContext, Connected: true, ServerVersion: "v1.31.0", Mode: "observe"},
 		zone,
 	)
-	assertApply(t, reply, 41, 3)
-	again := dumpSnapshot(t, server, kubeContext)
+	kub38AssertApply(t, reply, 41, 3)
+	again := kub38DumpSnapshot(t, server, kubeContext)
 	againZone := again.Zones[zoneID]
 	if again.Surface.GenerationCalls != 1 || again.Surface.ChartCalls != 1 {
 		t.Fatalf("surface reapply calls = generation:%d chart:%d",
@@ -135,10 +135,10 @@ func TestHeadlessSurfaceZoneOps(t *testing.T) {
 	// chunks or tiles.
 	zone.Label = "Demo Updated"
 	zone.Tint = protocol.Tint{R: 0.9, G: 0.4, B: 0.1, A: 1}
-	reply = applyOps(t, server, 42, zone)
-	assertApply(t, reply, 42, 1)
-	updated := dumpSnapshot(t, server, kubeContext).Zones[zoneID]
-	assertZoneRender(t, updated, "Demo Updated")
+	reply = kub38ApplyOps(t, server, 42, zone)
+	kub38AssertApply(t, reply, 42, 1)
+	updated := kub38DumpSnapshot(t, server, kubeContext).Zones[zoneID]
+	kub38AssertZoneRender(t, updated, "Demo Updated")
 	if updated.Chunks.GenerationCalls != 1 || updated.Chunks.ChartCalls != 1 ||
 		updated.Tiles.PaintCalls != 1 {
 		t.Fatalf("zone update repeated preparation: chunks=%+v tiles=%+v", updated.Chunks, updated.Tiles)
@@ -147,19 +147,19 @@ func TestHeadlessSurfaceZoneOps(t *testing.T) {
 	// Unknown ops are reported at their 1-based index, while valid ops before
 	// and after them still apply. A disconnected ctx.state freezes the world.
 	const secondZoneID = "namespace/second"
-	raw := rawEnvelope(t, 1, 43, []map[string]any{
-		zoneMap(kubeContext, secondZoneID, "Second", 160, 64, 24, 16),
+	raw := kub38RawEnvelope(t, 1, 43, []map[string]any{
+		kub38ZoneMap(kubeContext, secondZoneID, "Second", 160, 64, 24, 16),
 		{"op": "future.op"},
-		ctxStateMap(kubeContext, false, "v1.31.1", "dryrun"),
+		kub38CtxStateMap(kubeContext, false, "v1.31.1", "dryrun"),
 	})
-	reply = executeApply(t, server, raw)
+	reply = kub38ExecuteApply(t, server, raw)
 	if reply.Seq != 43 || reply.Applied != 2 || len(reply.Errors) != 1 {
 		t.Fatalf("mixed reply = %+v", reply)
 	}
 	if reply.Errors[0].Op != 2 || !strings.Contains(strings.ToLower(reply.Errors[0].Message), "unknown op") {
 		t.Fatalf("unknown-op error = %+v", reply.Errors[0])
 	}
-	mixed := dumpSnapshot(t, server, kubeContext)
+	mixed := kub38DumpSnapshot(t, server, kubeContext)
 	if len(mixed.Zones) != 2 || mixed.Zones[secondZoneID].Label != "Second" {
 		t.Fatalf("valid ops around unknown op did not apply: zones=%v", mixed.Zones)
 	}
@@ -171,26 +171,26 @@ func TestHeadlessSurfaceZoneOps(t *testing.T) {
 	}
 
 	// A major-version mismatch rejects the whole envelope.
-	raw = rawEnvelope(t, 2, 44, []map[string]any{
-		zoneMap(kubeContext, "namespace/rejected", "Rejected", 224, 64, 16, 16),
+	raw = kub38RawEnvelope(t, 2, 44, []map[string]any{
+		kub38ZoneMap(kubeContext, "namespace/rejected", "Rejected", 224, 64, 16, 16),
 	})
-	reply = executeApply(t, server, raw)
+	reply = kub38ExecuteApply(t, server, raw)
 	if reply.Seq != 44 || reply.Applied != 0 || len(reply.Errors) == 0 {
 		t.Fatalf("version-mismatch reply = %+v", reply)
 	}
 	if !strings.Contains(strings.ToLower(reply.Errors[0].Message), "version mismatch") {
 		t.Fatalf("version-mismatch error = %+v", reply.Errors[0])
 	}
-	if _, exists := dumpSnapshot(t, server, kubeContext).Zones["namespace/rejected"]; exists {
+	if _, exists := kub38DumpSnapshot(t, server, kubeContext).Zones["namespace/rejected"]; exists {
 		t.Fatal("op from mismatched envelope was applied")
 	}
 
-	reply = applyOps(t, server, 45,
+	reply = kub38ApplyOps(t, server, 45,
 		protocol.ZoneRemove{Ctx: kubeContext, ID: zoneID},
 		protocol.ZoneRemove{Ctx: kubeContext, ID: secondZoneID},
 	)
-	assertApply(t, reply, 45, 2)
-	removed := dumpSnapshot(t, server, kubeContext)
+	kub38AssertApply(t, reply, 45, 2)
+	removed := kub38DumpSnapshot(t, server, kubeContext)
 	if len(removed.Zones) != 0 {
 		t.Fatalf("zones remain after remove: %d", len(removed.Zones))
 	}
@@ -202,19 +202,19 @@ func TestHeadlessSurfaceZoneOps(t *testing.T) {
 	}
 
 	// Removing an absent zone is an idempotent success.
-	reply = applyOps(t, server, 46, protocol.ZoneRemove{Ctx: kubeContext, ID: zoneID})
-	assertApply(t, reply, 46, 1)
+	reply = kub38ApplyOps(t, server, 46, protocol.ZoneRemove{Ctx: kubeContext, ID: zoneID})
+	kub38AssertApply(t, reply, 46, 1)
 
-	reply = applyOps(t, server, 47,
+	reply = kub38ApplyOps(t, server, 47,
 		protocol.CtxState{Ctx: kubeContext, Connected: true, ServerVersion: "v1.31.1", Mode: "operate"})
-	assertApply(t, reply, 47, 1)
-	final := dumpSnapshot(t, server, kubeContext)
+	kub38AssertApply(t, reply, 47, 1)
+	final := kub38DumpSnapshot(t, server, kubeContext)
 	if final.Frozen || final.CtxState == nil || !final.CtxState.Connected || final.CtxState.Frozen || final.CtxState.Mode != "operate" {
 		t.Fatalf("final ctx state: frozen=%t state=%+v", final.Frozen, final.CtxState)
 	}
 }
 
-func assertZoneRender(t *testing.T, zone oracle.Zone, label string) {
+func kub38AssertZoneRender(t *testing.T, zone oracle.Zone, label string) {
 	t.Helper()
 	if zone.Label != label || zone.Kind != "namespace" {
 		t.Fatalf("zone = %+v, want label %q", zone, label)
@@ -246,16 +246,16 @@ func assertZoneRender(t *testing.T, zone oracle.Zone, label string) {
 	}
 }
 
-func applyOps(t *testing.T, server *Server, seq uint64, ops ...protocol.Op) protocol.ApplyReply {
+func kub38ApplyOps(t *testing.T, server *Server, seq uint64, ops ...protocol.Op) protocol.ApplyReply {
 	t.Helper()
 	payload, err := protocol.Encode(protocol.NewEnvelope(seq, ops...))
 	if err != nil {
 		t.Fatalf("encode envelope: %v", err)
 	}
-	return executeApply(t, server, payload)
+	return kub38ExecuteApply(t, server, payload)
 }
 
-func executeApply(t *testing.T, server *Server, payload string) protocol.ApplyReply {
+func kub38ExecuteApply(t *testing.T, server *Server, payload string) protocol.ApplyReply {
 	t.Helper()
 	raw, err := server.Execute("/kt-apply " + payload)
 	if err != nil {
@@ -268,14 +268,14 @@ func executeApply(t *testing.T, server *Server, payload string) protocol.ApplyRe
 	return reply
 }
 
-func assertApply(t *testing.T, reply protocol.ApplyReply, seq uint64, applied int) {
+func kub38AssertApply(t *testing.T, reply protocol.ApplyReply, seq uint64, applied int) {
 	t.Helper()
 	if reply.Seq != seq || reply.Applied != applied || len(reply.Errors) != 0 {
 		t.Fatalf("apply reply = %+v, want seq=%d applied=%d", reply, seq, applied)
 	}
 }
 
-func dumpSnapshot(t *testing.T, server *Server, ctx string) oracle.Snapshot {
+func kub38DumpSnapshot(t *testing.T, server *Server, ctx string) oracle.Snapshot {
 	t.Helper()
 	got, err := server.Dump(ctx)
 	if err != nil {
@@ -284,7 +284,7 @@ func dumpSnapshot(t *testing.T, server *Server, ctx string) oracle.Snapshot {
 	return got
 }
 
-func zoneMap(ctx, id, label string, x, y, w, h float64) map[string]any {
+func kub38ZoneMap(ctx, id, label string, x, y, w, h float64) map[string]any {
 	return map[string]any{
 		"op":    "zone.upsert",
 		"ctx":   ctx,
@@ -297,7 +297,7 @@ func zoneMap(ctx, id, label string, x, y, w, h float64) map[string]any {
 	}
 }
 
-func ctxStateMap(ctx string, connected bool, version, mode string) map[string]any {
+func kub38CtxStateMap(ctx string, connected bool, version, mode string) map[string]any {
 	return map[string]any{
 		"op":             "ctx.state",
 		"ctx":            ctx,
@@ -307,7 +307,7 @@ func ctxStateMap(ctx string, connected bool, version, mode string) map[string]an
 	}
 }
 
-func rawEnvelope(t *testing.T, version int, seq uint64, ops []map[string]any) string {
+func kub38RawEnvelope(t *testing.T, version int, seq uint64, ops []map[string]any) string {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{"v": version, "seq": seq, "ops": ops})
 	if err != nil {
