@@ -1,0 +1,96 @@
+# A hand-written three-district factory used by `kubetorio render-fixture`.
+# Coordinates are map tiles; each district is a namespace plot with a node
+# yard, a workload header, a service hub, an inserter row and three pods.
+#
+# Schema: top-level ctx (required), label (surface label), zones, entities
+# and links. Records inherit ctx. Zones use id/kind/rect/label/tint/flags;
+# entities use key/proto/pos/dir/label/status/badges/tags; links use
+# id/from/to/style. Apply it with:
+#
+#   kubetorio render-fixture --fixture test/fixtures/three-district.yaml
+ctx: three-district-factory
+label: Three-District Factory
+zones:
+  - id: namespace/smelting
+    kind: namespace
+    rect: {x: -144, y: -64, w: 72, h: 56}
+    label: Smelting
+    tint: {r: 0.85, g: 0.45, b: 0.2, a: 1}
+    flags: []
+  - id: namespace/circuits
+    kind: namespace
+    rect: {x: -64, y: -64, w: 72, h: 56}
+    label: Circuits
+    tint: {r: 0.2, g: 0.65, b: 0.9, a: 1}
+    flags: []
+  - id: namespace/logistics
+    kind: namespace
+    rect: {x: 16, y: -64, w: 72, h: 56}
+    label: Logistics
+    tint: {r: 0.35, g: 0.8, b: 0.45, a: 1}
+    flags: [protected]
+entities:
+  # Smelting: node yard, workload header and service hub.
+  - {key: node/smelting, proto: "kt-node", pos: {x: -134, y: -52}, dir: 0, label: "Node/worker-01", status: running, badges: [ready], tags: {namespace: smelting, role: node}}
+  - {key: workload/smelting, proto: "kt-workload-header", pos: {x: -118, y: -54}, dir: 4, label: Deployment/smelter, status: running, badges: [ready], tags: {namespace: smelting, workload: smelter}}
+  - {key: service/smelting, proto: "kt-service-hub", pos: {x: -106, y: -54}, dir: 0, label: Service/smelter, status: running, badges: [ready], tags: {namespace: smelting, service: smelter}}
+  - {key: config/smelting, proto: "kt-chest-config", pos: {x: -88, y: -56}, dir: 0, label: "ConfigMap/smelter-config", status: running, badges: [], tags: {namespace: smelting}}
+  - {key: secret/smelting, proto: "kt-chest-secret", pos: {x: -83, y: -56}, dir: 0, label: "Secret/smelter-credentials", status: running, badges: [], tags: {namespace: smelting}}
+  - {key: pvc/smelting, proto: "kt-tank", pos: {x: -88, y: -46}, dir: 0, label: "PVC/smelter-data", status: running, badges: [], tags: {namespace: smelting}}
+  # Smelting: one inserter feeding each pod from the service row.
+  - {key: "endpoint/smelting-a", proto: "kt-inserter", pos: {x: -130, y: -31}, dir: 8, label: "Endpoint/smelter-a", status: running, badges: [ready], tags: {namespace: smelting, pod: "smelter-a"}}
+  - {key: "pod/smelter-a", proto: "kt-pod", pos: {x: -130, y: -28}, dir: 0, label: "Pod/smelter-a", status: running, badges: [ready], tags: {namespace: smelting, workload: smelter}}
+  - {key: "endpoint/smelting-b", proto: "kt-inserter", pos: {x: -116, y: -31}, dir: 8, label: "Endpoint/smelter-b", status: running, badges: [ready], tags: {namespace: smelting, pod: "smelter-b"}}
+  - {key: "pod/smelter-b", proto: "kt-pod", pos: {x: -116, y: -28}, dir: 0, label: "Pod/smelter-b", status: running, badges: [ready], tags: {namespace: smelting, workload: smelter}}
+  - {key: "endpoint/smelting-c", proto: "kt-inserter", pos: {x: -102, y: -31}, dir: 8, label: "Endpoint/smelter-c", status: running, badges: [ready], tags: {namespace: smelting, pod: "smelter-c"}}
+  - {key: "pod/smelter-c", proto: "kt-pod", pos: {x: -102, y: -28}, dir: 0, label: "Pod/smelter-c", status: pending, badges: [pending], tags: {namespace: smelting, workload: smelter}}
+  # Circuits: node yard, workload header and service hub.
+  - {key: node/circuits, proto: "kt-node", pos: {x: -54, y: -52}, dir: 0, label: "Node/worker-01", status: running, badges: [ready], tags: {namespace: circuits, role: node}}
+  - {key: workload/circuits, proto: "kt-workload-header", pos: {x: -38, y: -54}, dir: 4, label: "Deployment/circuit-assembler", status: running, badges: [ready], tags: {namespace: circuits, workload: "circuit-assembler"}}
+  - {key: service/circuits, proto: "kt-service-hub", pos: {x: -26, y: -54}, dir: 0, label: "Service/circuit-assembler", status: running, badges: [ready], tags: {namespace: circuits, service: "circuit-assembler"}}
+  - {key: config/circuits, proto: "kt-chest-config", pos: {x: -8, y: -56}, dir: 0, label: "ConfigMap/circuit-assembler-config", status: running, badges: [], tags: {namespace: circuits}}
+  - {key: secret/circuits, proto: "kt-chest-secret", pos: {x: -3, y: -56}, dir: 0, label: "Secret/circuit-assembler-credentials", status: running, badges: [], tags: {namespace: circuits}}
+  - {key: pvc/circuits, proto: "kt-tank", pos: {x: -8, y: -46}, dir: 0, label: "PVC/circuit-assembler-data", status: running, badges: [], tags: {namespace: circuits}}
+  # Circuits: one inserter feeding each pod from the service row.
+  - {key: "endpoint/circuits-a", proto: "kt-inserter", pos: {x: -50, y: -31}, dir: 8, label: "Endpoint/assembler-a", status: running, badges: [ready], tags: {namespace: circuits, pod: "assembler-a"}}
+  - {key: "pod/assembler-a", proto: "kt-pod", pos: {x: -50, y: -28}, dir: 0, label: "Pod/assembler-a", status: running, badges: [ready], tags: {namespace: circuits, workload: "circuit-assembler"}}
+  - {key: "endpoint/circuits-b", proto: "kt-inserter", pos: {x: -36, y: -31}, dir: 8, label: "Endpoint/assembler-b", status: running, badges: [ready], tags: {namespace: circuits, pod: "assembler-b"}}
+  - {key: "pod/assembler-b", proto: "kt-pod", pos: {x: -36, y: -28}, dir: 0, label: "Pod/assembler-b", status: running, badges: [ready], tags: {namespace: circuits, workload: "circuit-assembler"}}
+  - {key: "endpoint/circuits-c", proto: "kt-inserter", pos: {x: -22, y: -31}, dir: 8, label: "Endpoint/assembler-c", status: running, badges: [ready], tags: {namespace: circuits, pod: "assembler-c"}}
+  - {key: "pod/assembler-c", proto: "kt-pod", pos: {x: -22, y: -28}, dir: 0, label: "Pod/assembler-c", status: pending, badges: [pending], tags: {namespace: circuits, workload: "circuit-assembler"}}
+  # Logistics: node yard, workload header and service hub.
+  - {key: node/logistics, proto: "kt-node", pos: {x: 26, y: -52}, dir: 0, label: "Node/worker-01", status: running, badges: [ready], tags: {namespace: logistics, role: node}}
+  - {key: workload/logistics, proto: "kt-workload-header", pos: {x: 42, y: -54}, dir: 4, label: Deployment/dispatcher, status: running, badges: [ready], tags: {namespace: logistics, workload: dispatcher}}
+  - {key: service/logistics, proto: "kt-service-hub", pos: {x: 54, y: -54}, dir: 0, label: Service/dispatcher, status: running, badges: [ready], tags: {namespace: logistics, service: dispatcher}}
+  - {key: config/logistics, proto: "kt-chest-config", pos: {x: 72, y: -56}, dir: 0, label: "ConfigMap/dispatcher-config", status: running, badges: [], tags: {namespace: logistics}}
+  - {key: secret/logistics, proto: "kt-chest-secret", pos: {x: 77, y: -56}, dir: 0, label: "Secret/dispatcher-credentials", status: running, badges: [], tags: {namespace: logistics}}
+  - {key: pvc/logistics, proto: "kt-tank", pos: {x: 72, y: -46}, dir: 0, label: "PVC/dispatcher-data", status: running, badges: [], tags: {namespace: logistics}}
+  # Logistics: one inserter feeding each pod from the service row.
+  - {key: "endpoint/logistics-a", proto: "kt-inserter", pos: {x: 30, y: -31}, dir: 8, label: "Endpoint/dispatcher-a", status: running, badges: [ready], tags: {namespace: logistics, pod: "dispatcher-a"}}
+  - {key: "pod/dispatcher-a", proto: "kt-pod", pos: {x: 30, y: -28}, dir: 0, label: "Pod/dispatcher-a", status: running, badges: [ready], tags: {namespace: logistics, workload: dispatcher}}
+  - {key: "endpoint/logistics-b", proto: "kt-inserter", pos: {x: 44, y: -31}, dir: 8, label: "Endpoint/dispatcher-b", status: running, badges: [ready], tags: {namespace: logistics, pod: "dispatcher-b"}}
+  - {key: "pod/dispatcher-b", proto: "kt-pod", pos: {x: 44, y: -28}, dir: 0, label: "Pod/dispatcher-b", status: running, badges: [ready], tags: {namespace: logistics, workload: dispatcher}}
+  - {key: "endpoint/logistics-c", proto: "kt-inserter", pos: {x: 58, y: -31}, dir: 8, label: "Endpoint/dispatcher-c", status: running, badges: [ready], tags: {namespace: logistics, pod: "dispatcher-c"}}
+  - {key: "pod/dispatcher-c", proto: "kt-pod", pos: {x: 58, y: -28}, dir: 0, label: "Pod/dispatcher-c", status: pending, badges: [pending], tags: {namespace: logistics, workload: dispatcher}}
+links:
+  - {id: "link/smelting-service-a", from: service/smelting, to: "pod/smelter-a", style: service}
+  - {id: "link/smelting-service-b", from: service/smelting, to: "pod/smelter-b", style: service}
+  - {id: "link/smelting-service-c", from: service/smelting, to: "pod/smelter-c", style: service}
+  - {id: "link/smelting-workload-a", from: workload/smelting, to: "pod/smelter-a", style: network}
+  - {id: "link/smelting-workload-b", from: workload/smelting, to: "pod/smelter-b", style: network}
+  - {id: "link/smelting-workload-c", from: workload/smelting, to: "pod/smelter-c", style: network}
+  - {id: "link/smelting-storage-a", from: pvc/smelting, to: "pod/smelter-a", style: storage}
+  - {id: "link/circuits-service-a", from: service/circuits, to: "pod/assembler-a", style: service}
+  - {id: "link/circuits-service-b", from: service/circuits, to: "pod/assembler-b", style: service}
+  - {id: "link/circuits-service-c", from: service/circuits, to: "pod/assembler-c", style: service}
+  - {id: "link/circuits-workload-a", from: workload/circuits, to: "pod/assembler-a", style: network}
+  - {id: "link/circuits-workload-b", from: workload/circuits, to: "pod/assembler-b", style: network}
+  - {id: "link/circuits-workload-c", from: workload/circuits, to: "pod/assembler-c", style: network}
+  - {id: "link/circuits-storage-a", from: pvc/circuits, to: "pod/assembler-a", style: storage}
+  - {id: "link/logistics-service-a", from: service/logistics, to: "pod/dispatcher-a", style: service}
+  - {id: "link/logistics-service-b", from: service/logistics, to: "pod/dispatcher-b", style: service}
+  - {id: "link/logistics-service-c", from: service/logistics, to: "pod/dispatcher-c", style: service}
+  - {id: "link/logistics-workload-a", from: workload/logistics, to: "pod/dispatcher-a", style: network}
+  - {id: "link/logistics-workload-b", from: workload/logistics, to: "pod/dispatcher-b", style: network}
+  - {id: "link/logistics-workload-c", from: workload/logistics, to: "pod/dispatcher-c", style: network}
+  - {id: "link/logistics-storage-a", from: pvc/logistics, to: "pod/dispatcher-a", style: storage}

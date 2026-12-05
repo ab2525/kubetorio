@@ -60,10 +60,12 @@ are `test/e2e/kt-hello.sh` and the Go oracle harness in
 
 ```
 bridge/                   Go module: cmd/kubetorio, internal/rcon, internal/protocol,
-                          internal/poller, internal/oracle, internal/headless
+                          internal/poller, internal/oracle, internal/headless, internal/fixture
 mod/kubetorio/            Factorio mod: info.json, data.lua, control.lua, settings.lua
 deploy/compose/           pinned headless image, mod-list, server-settings, dev stack
 test/fixtures/demo/       demo manifests applied by make dev
+test/fixtures/three-district.yaml
+                          hand-written M1 world fixture for render-fixture
 test/e2e/                 headless RCON smoke tests and oracle seed/player-event hook
 docs/DECISIONS.md         resolved VERIFY items and version pins
 docs/PROTOCOL.md          generated protocol reference (make protocol-docs)
