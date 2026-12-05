@@ -42,6 +42,7 @@ make build   # go build ./... -> bridge/bin/kubetorio
 make test    # go test ./...
 make lint    # gofmt check + go vet ./...
 make fmt     # gofmt -w
+make protocol-docs # regenerate docs/PROTOCOL.md from internal/protocol
 make mod-zip # dist/kubetorio_<version>.zip from mod/kubetorio
 make image   # build the pinned headless Factorio image
 make dev     # kind + demo manifests + mod zip + server (RCON loopback) + bridge
@@ -59,6 +60,7 @@ deploy/compose/           pinned headless image, mod-list, server-settings, dev 
 test/fixtures/demo/       demo manifests applied by make dev
 test/e2e/                 headless RCON smoke test used by CI
 docs/DECISIONS.md         resolved VERIFY items and version pins
+docs/PROTOCOL.md          generated protocol reference (make protocol-docs)
 docs/spikes/              M0 spike write-ups (later tickets)
 docs/decisions/           short ADR copies of cross-cutting choices
 .github/workflows/ci.yml  CI: build, test, lint, headless /kt-hello
@@ -68,7 +70,7 @@ Makefile
 ```
 
 Planned by spec §11 and later tickets: `deploy/helm/kubetorio`, `deploy/rbac`,
-`docs/PROTOCOL.md`, `docs/RUNBOOK.md`.
+`docs/RUNBOOK.md`.
 
 The design spec (`kubetorio-spec.md`) and the owner decisions worksheet live in
 the project's Tomrade Files; the decisions on record are mirrored into
