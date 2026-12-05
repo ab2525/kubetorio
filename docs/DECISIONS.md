@@ -4,6 +4,40 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-05 — KUB-37: /kt-dump oracle and Go headless harness
+
+- **Storage layout.** `mod/kubetorio/control.lua` now initialises the spec
+  7.2 state (`protocol_version`, per-context `generation`, `entities`,
+  `by_unit`, `zones`, `pending`, `outbox`, `frozen`) in `on_init` and
+  `on_configuration_changed`, and defensively on every RCON command.
+  `/kt-dump` reports the context generation, the frozen flag and a bounded
+  storage summary (per-context entity/by-unit/zone/pending counts and the
+  global outbox count) alongside the paged records.
+- **Paging and schema.** Entities are sorted by key and precede zones sorted
+  by id. A page has at most 100 records; `cursor` is a zero-based offset into
+  that ordered concatenation and `next_cursor` is `null` on the final page.
+  Entity records carry `key`, `proto`, `position`, `status`, `badges`, `gen`
+  and any label/direction/tags. Zone records carry `id`/`key`, kind, proto,
+  `rect`, top-left `position`, label, status, badges and any flags/tint/gen. The full schema is in `docs/PROTOCOL.md`.
+- **Empty arrays.** On 2.1.25 `helpers.table_to_json({})` emits `{}`, so the
+  oracle uses a small explicit JSON writer with array and null markers.
+  Empty entity, zone and badge collections are therefore always `[]`, never
+  an ambiguous object. The headless test also round-trips quotes,
+  backslashes, newlines and non-ASCII tag text through that writer.
+- **Harness.** `bridge/internal/oracle` owns the dump types, parser,
+  page-continuity validation and snapshot comparison.
+  `bridge/internal/headless` starts the pinned image on a dynamic loopback
+  RCON port, waits for `/kt-hello`, and executes commands from Go tests.
+  Because a second fixture mod's `storage` writes were not visible to
+  Kubetorio on 2.1.25, the harness appends a test-only seed hook to a
+  temporary extraction of the production mod; the shipped zip is unchanged.
+  The test seeds 105 entities and three zones, checks pages of 100 and 8,
+  and compares the merged dump with the expected snapshot.
+- **CI.** `headless-hello` now runs `go test ./internal/headless` after the
+  existing shell smoke tests. `make e2e` builds the mod and pinned image and
+  runs the same test; ordinary `go test ./...` skips it unless
+  `KUBETORIO_FACTORIO_IMAGE` is set.
+
 ## 2026-12-05 — KUB-138: Factorio pin moves to 2.1.25
 
 - **Pins.** `deploy/compose/Dockerfile.factorio` now pins

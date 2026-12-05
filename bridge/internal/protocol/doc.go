@@ -20,7 +20,7 @@ func CommandSpecs() []CommandSpec {
 		{"/kt-apply", "<payload>", "Apply an envelope and acknowledge with seq, applied and per-op errors."},
 		{"/kt-poll", "", "Drain the mod outbox and return its events."},
 		{"/kt-test-intent", "<payload>", "Test builds only: inject an intent as if a player had acted. Requires the startup setting."},
-		{"/kt-dump", "<ctx> [cursor]", "Paged dump of every tracked entity and zone; the test oracle."},
+		{"/kt-dump", "<ctx> [cursor]", "Paged oracle dump of every tracked entity and zone: key, proto, position, status and badges."},
 		{"/kt-freeze", "", "Kill switch: stop accepting intents."},
 		{"/kt-thaw", "", "Resume accepting intents."},
 	}
@@ -57,6 +57,12 @@ func Markdown() string {
 	b.WriteString("## Commands\n\n")
 	b.WriteString("Every command rejects callers with a non-nil `player_index`, so only RCON can use it.\n\n")
 	writeCommandTable(&b, CommandSpecs())
+
+	b.WriteString("## The `/kt-dump` oracle\n\n")
+	b.WriteString("The oracle is the contract between the mod and every test. Any world state a test needs must be visible here before the feature that produces it. A page contains at most **100** records; entities are sorted by `key` and come before zones sorted by `id`. The cursor is a zero-based offset into that ordered concatenation, and `next_cursor` is `null` on the final page.\n\n")
+	b.WriteString("```json\n{\"ctx\":\"kind-dev\",\"generation\":3,\"frozen\":false,\"entities\":[{\"key\":\"pod/abc\",\"proto\":\"kt-pod\",\"position\":{\"x\":4,\"y\":8},\"status\":\"running\",\"badges\":[\"ready\"],\"gen\":3}],\"zones\":[],\"storage\":{\"protocol_version\":1,\"entities\":1,\"by_unit\":1,\"zones\":0,\"pending\":0,\"outbox\":0,\"frozen\":false},\"cursor\":0,\"next_cursor\":null,\"total\":1,\"done\":true}\n```\n\n")
+	b.WriteString("An entity record has `key`, `proto`, `position` (`x`/`y` in tiles), `status`, `badges`, and the resync `gen` when set. `label`, `dir` and string `tags` are included when the op supplied them. A zone record has `id` and `key` (the same stable identifier), `kind`, `proto`, `rect` (`x`/`y`/`w`/`h`), `position` (the rectangle's top-left), `label`, `status`, `badges`, and any `flags`, `tint` and `gen` the mod holds.\n\n")
+	b.WriteString("The `storage` object is a bounded summary of the spec 7.2 layout: protocol version and the per-context counts for `entities`, `by_unit`, `zones`, `pending`, plus the global `outbox` count and `frozen` flag. The paged collections are always JSON arrays, including when empty. Responses to invalid calls contain an `error` string instead of a page.\n\n")
 
 	b.WriteString("## Apply reply\n\n")
 	b.WriteString("```json\n{\"seq\":1042,\"applied\":3,\"errors\":[{\"op\":2,\"message\":\"unknown op\"}]}\n```\n\n")
