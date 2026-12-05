@@ -1,5 +1,6 @@
 // Package rcon implements the small subset of the Source RCON protocol used
-// by the Factorio headless server: authenticate and execute one command.
+// by the Factorio headless server: authenticate, execute commands, reconnect,
+// and split protocol envelopes into bounded commands.
 package rcon
 
 import (
@@ -10,6 +11,8 @@ import (
 	"io"
 	"net"
 	"time"
+
+	"github.com/ab2525/kubetorio/bridge/internal/protocol"
 )
 
 const (
@@ -26,12 +29,20 @@ const (
 	// DefaultMaxPacketLen allows a 1 MiB body plus framing. The old 4096-byte
 	// cap is too small for paged world dumps; S1 will measure real limits.
 	DefaultMaxPacketLen int32 = 1024*1024 + headerSize + paddingSize
+
+	// DefaultMaxCommandBytes is the S1 policy for an encoded /kt-apply
+	// payload.
+	DefaultMaxCommandBytes = protocol.DefaultMaxCommandBytes
+
+	// DefaultRetryInterval is used by Dialer and Client.Reconnect.
+	DefaultRetryInterval = 2 * time.Second
 )
 
 // Options configures a Client. Zero values use defaults.
 type Options struct {
-	Timeout      time.Duration
-	MaxPacketLen int32
+	Timeout       time.Duration
+	MaxPacketLen  int32
+	RetryInterval time.Duration
 }
 
 func (o Options) withDefaults() Options {
@@ -41,6 +52,9 @@ func (o Options) withDefaults() Options {
 	if o.MaxPacketLen <= 0 {
 		o.MaxPacketLen = DefaultMaxPacketLen
 	}
+	if o.RetryInterval <= 0 {
+		o.RetryInterval = DefaultRetryInterval
+	}
 	return o
 }
 
@@ -49,6 +63,9 @@ var (
 	ErrAuth = errors.New("rcon: authentication failed")
 	// ErrProtocol means the server sent a malformed or unexpected packet.
 	ErrProtocol = errors.New("rcon: protocol error")
+	// ErrNoAddress means a Client was not created by Dial and has no address
+	// to reconnect to.
+	ErrNoAddress = errors.New("rcon: no dial address")
 )
 
 type packet struct {
@@ -59,10 +76,13 @@ type packet struct {
 
 // Client is an authenticated RCON connection.
 type Client struct {
-	conn         net.Conn
-	timeout      time.Duration
-	maxPacketLen int32
-	nextID       int32
+	conn          net.Conn
+	addr          string
+	password      string
+	timeout       time.Duration
+	maxPacketLen  int32
+	retryInterval time.Duration
+	nextID        int32
 }
 
 // Dial connects to the RCON server and authenticates with password.
@@ -72,7 +92,15 @@ func Dial(addr, password string, opts Options) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{conn: conn, timeout: opts.Timeout, maxPacketLen: opts.MaxPacketLen, nextID: 1}
+	c := &Client{
+		conn:          conn,
+		addr:          addr,
+		password:      password,
+		timeout:       opts.Timeout,
+		maxPacketLen:  opts.MaxPacketLen,
+		retryInterval: opts.RetryInterval,
+		nextID:        1,
+	}
 	if err := c.authenticate(password); err != nil {
 		_ = conn.Close()
 		return nil, err

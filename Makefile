@@ -16,7 +16,7 @@ RCON_PASSWORD ?= kubetorio
 GAME_PASSWORD ?= kubetorio
 KIND_CLUSTER ?= kubetorio
 
-.PHONY: build test lint fmt mod-zip image dev
+.PHONY: build test lint fmt mod-zip image dev protocol-docs
 
 build:
 	cd $(BRIDGE_DIR) && $(GO) build -o bin/kubetorio ./cmd/kubetorio
@@ -30,6 +30,9 @@ lint:
 
 fmt:
 	cd $(BRIDGE_DIR) && gofmt -w .
+
+protocol-docs:
+	cd $(BRIDGE_DIR) && $(GO) generate ./internal/protocol
 
 mod-zip:
 	@mkdir -p $(DIST_DIR)

@@ -1,6 +1,9 @@
-// Package protocol defines the Kubetorio RCON protocol version and the
-// /kt-hello handshake payload shared with the Factorio mod.
+// Package protocol defines the Kubetorio wire protocol: the envelope, the
+// typed ops and events from spec section 6, their zlib+base64 encoding, and
+// the /kt-hello handshake shared with the Factorio mod.
 package protocol
+
+//go:generate go run ./cmd/protodoc -o ../../../docs/PROTOCOL.md
 
 import (
 	"encoding/json"
@@ -18,6 +21,15 @@ const (
 	Major   = 1
 	Minor   = 0
 	Version = "1.0"
+
+	// EnvelopeVersion is the value of an envelope's v field. It must match
+	// exactly; it is the protocol major version.
+	EnvelopeVersion = Major
+
+	// DefaultMaxCommandBytes is the default cap on an encoded /kt-apply
+	// payload. S1 measured no transport need for more than 3500 bytes, and
+	// the cap keeps each command within one tick.
+	DefaultMaxCommandBytes = 3500
 )
 
 // Hello is the JSON document returned by /kt-hello.
