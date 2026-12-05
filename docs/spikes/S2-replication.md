@@ -85,8 +85,11 @@ Run it with:
 test/spikes/s2-replication/run.sh
 ```
 
-The script refuses to start if another Factorio process is running and
-kills its server, client and any Steam trampoline on exit.
+The script waits on the shared native-Factorio lock
+(`test/spikes/lib/factorio-native-lock.sh`) when another native spike is
+running. It refuses to start if a Factorio process exists outside that lock,
+and on exit it signals only its own server/client process groups, never a
+host-wide `pkill factorio`.
 
 ## Findings
 

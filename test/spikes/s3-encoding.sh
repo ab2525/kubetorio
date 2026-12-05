@@ -11,6 +11,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/test/spikes/lib/factorio-native-lock.sh"
+factorio_native_lock_acquire
+factorio_native_require_idle "S3"
 RCON_PASSWORD="${S3_RCON_PASSWORD:-kubetorio-s3}"
 if [[ -n "${S3_RCON_ADDR:-}" ]]; then
   RCON_ADDR="$S3_RCON_ADDR"
@@ -45,13 +48,11 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/kubetorio-s3.XXXXXX")"
 GO_TMP=""
 SERVER_PID=""
 cleanup() {
-  if [[ -n "$SERVER_PID" ]]; then
-    kill "$SERVER_PID" >/dev/null 2>&1 || true
-    wait "$SERVER_PID" 2>/dev/null || true
-  fi
+  factorio_native_stop_group "$SERVER_PID"
   if [[ -n "$GO_TMP" ]]; then
     rm -rf "$GO_TMP"
   fi
+  factorio_native_lock_release
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -181,6 +182,7 @@ EOF
   --create "$TMP/saves/s3.zip" \
   --mod-directory "$TMP/mods" >"$TMP/create.log" 2>&1
 
+set -m
 "$FACTORIO_BIN" -c "$TMP/config.ini" \
   --start-server "$TMP/saves/s3.zip" \
   --mod-directory "$TMP/mods" \
@@ -188,6 +190,7 @@ EOF
   --rcon-bind "$RCON_ADDR" \
   --rcon-password "$RCON_PASSWORD" >"$TMP/server.log" 2>&1 &
 SERVER_PID=$!
+set +m
 
 HOST="${RCON_ADDR%:*}"
 PORT="${RCON_ADDR##*:}"

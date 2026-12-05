@@ -17,9 +17,13 @@
 #
 # The client's real mod folder is backed up and restored on exit. Set
 # S6_CLIENT_MODS to use another folder, or S6_SKIP_GUI=1 to skip the two
-# graphical-client phases. The script refuses to start if a Factorio process
-# is already running.
+# graphical-client phases. The script holds the shared native-Factorio lock
+# and refuses to start if a process is running outside it.
 set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/test/spikes/lib/factorio-native-lock.sh"
+factorio_native_lock_acquire
 
 RCON_PASSWORD="${S6_RCON_PASSWORD:-kubetorio-s6}"
 MOD_NAME="s6private"
@@ -42,13 +46,9 @@ if [[ -z "${FACTORIO_BIN:-}" || ! -x "$FACTORIO_BIN" ]]; then
   echo "Set FACTORIO_BIN to a graphical Factorio client binary." >&2
   exit 1
 fi
+factorio_native_require_idle "S6"
 if ! "$FACTORIO_BIN" --help 2>&1 | grep -q -- '--mp-connect'; then
   echo "FACTORIO_BIN must be a client build with --mp-connect." >&2
-  exit 1
-fi
-if pgrep -x factorio >/dev/null 2>&1; then
-  echo "Another Factorio process is running; stop it before running S6." >&2
-  pgrep -fl factorio >&2 || true
   exit 1
 fi
 
@@ -69,15 +69,10 @@ restore_client_mods() {
   fi
 }
 cleanup() {
-  if [[ -n "$CLIENT_PID" ]]; then
-    kill "$CLIENT_PID" >/dev/null 2>&1 || true
-    wait "$CLIENT_PID" 2>/dev/null || true
-  fi
-  if [[ -n "$SERVER_PID" ]]; then
-    kill "$SERVER_PID" >/dev/null 2>&1 || true
-    wait "$SERVER_PID" 2>/dev/null || true
-  fi
+  factorio_native_stop_group "$CLIENT_PID"
+  factorio_native_stop_group "$SERVER_PID"
   restore_client_mods
+  factorio_native_lock_release
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -203,6 +198,7 @@ printf '427520\n' > "$TMP/steam_appid.txt"
   --create "$TMP/s6.zip" --mod-directory "$TMP/server-mods" >"$TMP/create.log" 2>&1
 
 start_server() {
+  set -m
   "$FACTORIO_BIN" -c "$TMP/server-config.ini" \
     --start-server "$TMP/s6.zip" \
     --mod-directory "$TMP/server-mods" \
@@ -211,6 +207,7 @@ start_server() {
     --rcon-bind "$RCON_ADDR" \
     --rcon-password "$RCON_PASSWORD" >"$TMP/server.log" 2>&1 &
   SERVER_PID=$!
+  set +m
   for _ in $(seq 1 60); do
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then
       echo "Server exited before RCON was ready:" >&2
@@ -229,18 +226,17 @@ start_server() {
 
 start_client() {
   local log="$1"
+  set -m
   (cd "$TMP" && exec "$FACTORIO_BIN" -c "$TMP/client-config.ini" \
     --mp-connect "127.0.0.1:$GAME_PORT" \
     --mod-directory "$CLIENT_MODS" >"$log" 2>&1) &
   CLIENT_PID=$!
+  set +m
 }
 
 stop_client() {
-  if [[ -n "$CLIENT_PID" ]]; then
-    kill "$CLIENT_PID" >/dev/null 2>&1 || true
-    wait "$CLIENT_PID" 2>/dev/null || true
-    CLIENT_PID=""
-  fi
+  factorio_native_stop_group "$CLIENT_PID"
+  CLIENT_PID=""
 }
 
 wait_log() {
@@ -329,7 +325,6 @@ if [[ "${S6_SKIP_GUI:-0}" != 1 ]]; then
   stop_client
 fi
 
-kill "$SERVER_PID" >/dev/null 2>&1 || true
-wait "$SERVER_PID" 2>/dev/null || true
+factorio_native_stop_group "$SERVER_PID"
 SERVER_PID=""
 echo "S6 RESULT: PASS"

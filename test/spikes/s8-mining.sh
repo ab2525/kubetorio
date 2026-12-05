@@ -26,6 +26,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/test/spikes/lib/factorio-native-lock.sh"
+factorio_native_lock_acquire
+
 RCON_PASSWORD="${S8_RCON_PASSWORD:-kubetorio-s8}"
 if command -v python3 >/dev/null 2>&1; then
   GAME_PORT="${S8_GAME_PORT:-$(python3 -c 'import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')}"
@@ -55,6 +58,7 @@ if [[ -z "${FACTORIO_BIN:-}" || ! -x "$FACTORIO_BIN" ]]; then
   echo "Set FACTORIO_BIN to a Factorio 2.1.25 client binary." >&2
   exit 1
 fi
+factorio_native_require_idle "S8"
 if ! "$FACTORIO_BIN" --help 2>&1 | grep -q -- '--mp-connect'; then
   echo "FACTORIO_BIN must be a client build with --mp-connect (the headless server binary is not enough)." >&2
   exit 1
@@ -65,17 +69,12 @@ SERVER_PID=""
 CLIENT_PID=""
 GO_TMP=""
 cleanup() {
-  if [[ -n "$CLIENT_PID" ]]; then
-    kill "$CLIENT_PID" >/dev/null 2>&1 || true
-    wait "$CLIENT_PID" 2>/dev/null || true
-  fi
-  if [[ -n "$SERVER_PID" ]]; then
-    kill "$SERVER_PID" >/dev/null 2>&1 || true
-    wait "$SERVER_PID" 2>/dev/null || true
-  fi
+  factorio_native_stop_group "$CLIENT_PID"
+  factorio_native_stop_group "$SERVER_PID"
   if [[ -n "$GO_TMP" ]]; then
     rm -rf "$GO_TMP"
   fi
+  factorio_native_lock_release
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -642,6 +641,7 @@ EOF
   --create "$TMP/s8.zip" \
   --mod-directory "$TMP/mods" >"$TMP/create.log" 2>&1
 
+set -m
 "$FACTORIO_BIN" -c "$TMP/server-config.ini" \
   --start-server "$TMP/s8.zip" \
   --mod-directory "$TMP/mods" \
@@ -650,6 +650,7 @@ EOF
   --rcon-bind "$RCON_ADDR" \
   --rcon-password "$RCON_PASSWORD" >"$TMP/server.log" 2>&1 &
 SERVER_PID=$!
+set +m
 
 HOST="${RCON_ADDR%:*}"
 PORT="${RCON_ADDR##*:}"
@@ -674,10 +675,12 @@ fi
 
 # The client supplies the player/character that player.mine_entity needs.
 # steam_appid.txt keeps the Steam build from relaunching through Steam.
+set -m
 ( cd "$TMP" && exec "$FACTORIO_BIN" -c "$TMP/client-config.ini" \
   --mp-connect "127.0.0.1:$GAME_PORT" \
   --mod-directory "$TMP/mods" >"$TMP/client.log" 2>&1 ) &
 CLIENT_PID=$!
+set +m
 
 # The probe imports bridge/internal/rcon, so its temporary package must live
 # under bridge/. Nothing here is part of the bridge build after cleanup.
