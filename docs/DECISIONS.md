@@ -4,6 +4,98 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-05 — KUB-33: M0 VERIFY sweep, budgets, pins, prior art
+
+Remaining spec §0 and §3–7 VERIFY items, checked inside a mod on the pinned
+image (`Version: 2.0.77 (build 84539, linux64, headless)`) with
+`test/spikes/m0-verify.sh`. Every §3–7 VERIFY is now resolved here or in an
+earlier entry below.
+
+- **API renames (§0.4) confirmed.** `storage` is a table and `global` is nil.
+  `helpers.table_to_json`, `json_to_table`, `write_file`, `encode_string`,
+  `decode_string` and `send_udp` exist; none of them exists on `game`.
+  `script.register_on_object_destroyed` exists and
+  `script.register_on_entity_destroyed` does not.
+- **Event names (§7.2) confirmed.** `defines.events` has
+  `on_player_mined_entity`, `on_entity_died`, `on_marked_for_deconstruction`,
+  `on_built_entity`, `on_gui_opened`, `on_gui_click`,
+  `on_player_joined_game`, `on_player_left_game` and `on_object_destroyed`;
+  `on_entity_destroyed` is gone. Mining payload behaviour is in the KUB-30
+  entry.
+- **mod-list default (§3) is unsafe, so the explicit list stays.** A mod
+  directory without `mod-list.json` gets one with `base`, `elevated-rails`,
+  `quality`, `space-age` and every found mod **enabled**. Relying on the
+  default would turn Space Age on and lock out base-game clients;
+  `deploy/compose/mod-list.json` disables the three explicitly (KUB-22).
+- **Server flags (§11) confirmed by `factorio --help` on 2.0.77.**
+  `--start-server FILE`, `--create FILE`, `--map-gen-settings FILE`,
+  `--server-settings FILE`, `--mod-directory PATH`, `--rcon-bind
+  ADDRESS:PORT` and `--rcon-password PASSWORD` all exist. The entrypoint uses
+  all but `--map-gen-settings`; lab tiles come from the surface API (KUB-27),
+  so no map-gen file is needed. `--enable-lua-udp` exists and stays off
+  (KUB-32).
+- **Latest stable (§3) has moved to 2.1.** On 2026-12-05
+  https://factorio.com/api/latest-releases reported stable **2.1.25**
+  (experimental 2.1.26), as on 2026-12-02. The spec's "stable 2.0.77, 2.1
+  experimental" is out of date; the pin stays **2.0.77** per decision 0001
+  until an explicit upgrade ticket. The §13 "CI job against experimental"
+  mitigation now has to track 2.1.x. S2, S6 and S9 ran on 2.1.25 because no
+  2.0.77 client could be selected; their re-run caveats below still stand.
+- **Other §3–7 VERIFYs** were settled by the spikes: RCON replication §3
+  (S2, KUB-24), lab tiles/always-day and chunk/chart rule §4.1/§7.2 (S5,
+  KUB-27), RCON packet limit §6.1 (S1, KUB-23), pod prototype §7.1 (S4,
+  KUB-26). Read visibility §9 is S9 (KUB-31). kwok for scale tests (§10) is
+  out of the M0 scope and stays with M6.
+- **Spec updated.** `kubetorio-spec.md` (Tomrade Files) now records these
+  answers in §0.4, §3, §4.1, §6.1, §7.1, §7.2, §9, §10, §11, §13 and §15;
+  no VERIFY remains in §0.4 or §3–7.
+
+**Performance budgets (§10), revised from S1, S4 and S5.** M6 enforces these.
+
+| Budget | Was | Now | Evidence |
+|---|---|---|---|
+| Cluster event to visible in game, p95 | under 2 s | under 2 s | Transport adds one tick per command (S1: 16.9 ms mean); the rest is informer and reconcile time, not yet measured |
+| Initial render of 2,000 entities | under 30 s | under 10 s | Batched `ent.upsert` ops encode to ~27 B each, so 2,000 fit in ~16 commands of 3,500 B (~0.3 s at 60 commands/s, S1); the margin covers per-op Lua cost and zone generation |
+| XL zone (16×16 chunks) generated and charted | — | under 1 s | New. S5: 47–149 ms forced generation, ~400 ms (24 ticks) to chart with a player connected |
+| Server UPS, 5,000 pod entities, one client | 55 or higher | 55 or higher | S4: 60.00 UPS, 0.279 ms/tick with no client; S2: client replication clean. Kept, because production pods add labels, badges and overlays S4 did not draw |
+| Bridge memory, 5,000 pods, one context | under 500 MB | under 500 MB | Not measurable until informers exist (M2) |
+| Full resync leaves the dump unchanged | always | always | — |
+
+**Pinned versions.**
+
+- Factorio headless **2.0.77** (build 84539), tarball SHA-256
+  `c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f`
+  (`deploy/compose/Dockerfile.factorio`, base `ubuntu:24.04`). Mod
+  `info.json`: `factorio_version` `"2.0"`, mod version 0.0.1.
+- Go **1.21** (`bridge/go.mod`; CI reads it through `setup-go`
+  `go-version-file`); bridge image `golang:1.21-alpine` build, `alpine:3.20`
+  runtime. No third-party Go modules yet.
+- CI actions: `actions/checkout@v4`, `actions/setup-go@v5` on
+  `ubuntu-latest`.
+- Not pinned yet: kind and its node image (`make dev` uses the installed
+  kind's default) and kubectl. Pin them with the first ticket that depends on
+  a Kubernetes version (M2 informers).
+
+**Prior art (§15), repeated 2026-12-05.** Still no project renders Kubernetes
+inside Factorio. Searches: web ("Kubernetes Factorio mod", "factorio
+kubernetes github"), GitHub repository search, and the full mod-portal list
+(`/api/mods?page_size=max`, 25,623 mods): no name, title or summary mentions
+Kubernetes, k8s or kubectl, and `kubetorio` is free. New neighbours:
+
+- KubeFactory (https://github.com/DasCondor/kubefactory): a standalone Godot
+  first-person factory game that views and manages Kubernetes clusters and
+  Docker. Same idea, not Factorio; worth reading for the pod/service
+  metaphors and its "cluster permissions are the security boundary" stance.
+- CubeHarvest: Cluster Frontier (https://bogay.itch.io/cubeharvest): a Rust
+  game that renders a real cluster as a mining operation and recommends kwok
+  for safe play.
+- KubeInvaders (https://lucky-sideburn.github.io/kubeinvaders): chaos
+  engineering as Space Invaders.
+- kubedoom (https://github.com/storax/kubedoom): re-checked; still kills pods
+  (and, in a newer mode, namespaces) by shooting them in Doom.
+- Clusterio (https://github.com/clusterio/factorioClusterio) is still active
+  and remains the closest bridge-plus-mod architecture reference.
+
 ## 2026-12-04 — KUB-28: spike S6 private mod sync
 
 - **Private mods work only after an exact-version manual copy.** A client with
