@@ -155,23 +155,20 @@ func runCommand(args []string, stdout io.Writer) error {
 }
 
 func dial(ctx context.Context, opts rconOptions, retry bool) (*rcon.Client, error) {
-	for {
-		client, err := rcon.Dial(opts.addr, opts.password, rcon.Options{
-			Timeout:      opts.timeout,
-			MaxPacketLen: int32(opts.maxPacketLen),
-		})
-		if err == nil {
-			return client, nil
-		}
-		if !retry {
-			return nil, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, err
-		case <-time.After(retryInterval):
-		}
+	rconOpts := rcon.Options{
+		Timeout:      opts.timeout,
+		MaxPacketLen: int32(opts.maxPacketLen),
 	}
+	if !retry {
+		return rcon.Dial(opts.addr, opts.password, rconOpts)
+	}
+	dialer := rcon.Dialer{
+		Addr:          opts.addr,
+		Password:      opts.password,
+		Options:       rconOpts,
+		RetryInterval: retryInterval,
+	}
+	return dialer.Dial(ctx)
 }
 
 func fetchHello(client *rcon.Client) (protocol.Hello, string, error) {
