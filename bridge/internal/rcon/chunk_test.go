@@ -143,20 +143,33 @@ func TestEncodeApplyCommandsManyOps(t *testing.T) {
 }
 
 func TestChunkOpsAndChunkCommands(t *testing.T) {
-	ops := []protocol.Op{testOp("a"), testOp("b"), testOp("c")}
-	probe, err := protocol.Encode(protocol.Envelope{V: protocol.EnvelopeVersion, Seq: 0, Ops: ops[:1]})
-	if err != nil {
-		t.Fatal(err)
+	ops := []protocol.Op{
+		testOp(randomString(200)),
+		testOp(randomString(200)),
+		testOp(randomString(200)),
+	}
+	// Derive the limit from the largest single op. Compressed sizes can
+	// differ by a few bytes between Go zlib versions, so do not assume the
+	// first op is the worst case.
+	limit := 0
+	for _, op := range ops {
+		probe, err := protocol.Encode(protocol.Envelope{V: protocol.EnvelopeVersion, Seq: 0, Ops: []protocol.Op{op}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(probe) > limit {
+			limit = len(probe)
+		}
 	}
 
-	chunks, err := ChunkOps(ops, len(probe))
+	chunks, err := ChunkOps(ops, limit)
 	if err != nil {
 		t.Fatalf("ChunkOps: %v", err)
 	}
 	if len(chunks) != 3 {
 		t.Fatalf("chunks = %d, want 3", len(chunks))
 	}
-	payloads, err := ChunkCommands(0, ops, len(probe))
+	payloads, err := ChunkCommands(0, ops, limit)
 	if err != nil {
 		t.Fatalf("ChunkCommands: %v", err)
 	}
@@ -164,8 +177,8 @@ func TestChunkOpsAndChunkCommands(t *testing.T) {
 		t.Fatalf("payloads = %d, chunks = %d", len(payloads), len(chunks))
 	}
 	for i := range payloads {
-		if len(payloads[i]) > len(probe) {
-			t.Errorf("payload %d = %d bytes, limit %d", i, len(payloads[i]), len(probe))
+		if len(payloads[i]) > limit {
+			t.Errorf("payload %d = %d bytes, limit %d", i, len(payloads[i]), limit)
 		}
 	}
 }
