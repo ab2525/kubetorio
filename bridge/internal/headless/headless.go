@@ -242,6 +242,23 @@ func (s *Server) Dump(kubeContext string) (oracle.Snapshot, error) {
 	return oracle.Snapshot{}, fmt.Errorf("headless: /kt-dump exceeded 10000 pages")
 }
 
+// PollEvents drains the mod outbox and decodes the returned event batch.
+func (s *Server) PollEvents() ([]protocol.Event, error) {
+	raw, err := s.Execute("/kt-poll")
+	if err != nil {
+		return nil, fmt.Errorf("headless: /kt-poll: %w", err)
+	}
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed[0] != '[' {
+		return nil, fmt.Errorf("headless: /kt-poll returned non-array %q", raw)
+	}
+	events, err := protocol.DecodeEvents(trimmed)
+	if err != nil {
+		return nil, fmt.Errorf("headless: /kt-poll: %w", err)
+	}
+	return events, nil
+}
+
 // Logs returns the container's current logs.
 func (s *Server) Logs() string {
 	if s == nil || s.docker == "" {

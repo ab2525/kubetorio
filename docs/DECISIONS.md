@@ -4,6 +4,30 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-05 — KUB-40: mod outbox and /kt-poll
+
+- **Outbox.** `on_player_joined_game` and `on_player_left_game` append
+  `{event="player.join", player=name}` / `{event="player.leave", player=name}`
+  to the same `storage.outbox` that KUB-37 initialised. The handlers are
+  deterministic and run on every peer, so every peer's storage copy stays
+  identical. The RCON-only `/kt-poll` command returns the queued events as a
+  JSON array in order and clears the outbox in that same command; an empty
+  outbox is `[]`. It reuses the oracle's explicit JSON writer, so the reply is
+  always an array rather than the ambiguous `{}` of
+  `helpers.table_to_json({})`.
+- **Bridge polling.** `bridge/internal/poller` executes `/kt-poll` and decodes
+  the reply with `protocol.DecodeEvents`. `kubetorio run` polls immediately and
+  then every `--poll-interval` / `KUBETORIO_POLL_INTERVAL`, defaulting to
+  **250 ms** from spec 6.3, and prints each decoded event as JSON. The command
+  remains the only consumer of the outbox; apply results stay in `/kt-apply`
+  replies.
+- **Headless test.** The temporary test hook simulates join/leave by calling
+  the same enqueue helpers as the real handlers because a headless server has
+  no client. The oracle test checks that the outbox count is visible in
+  `/kt-dump`, that the seeded events drain in order, that a second poll is
+  empty, and that a simulated join/leave round-trips before the next poll
+  clears it.
+
 ## 2026-12-05 — KUB-37: /kt-dump oracle and Go headless harness
 
 - **Storage layout.** `mod/kubetorio/control.lua` now initialises the spec

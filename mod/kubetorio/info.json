@@ -4,6 +4,6 @@
   "title": "Kubetorio",
   "author": "ab2525",
   "factorio_version": "2.1",
-  "description": "Render and operate Kubernetes clusters as a Factorio factory. M1: kt-* prototypes and the /kt-hello and /kt-dump RCON commands.",
+  "description": "Render and operate Kubernetes clusters as a Factorio factory. M1: kt-* prototypes and the /kt-hello, /kt-dump and /kt-poll RCON commands.",
   "dependencies": ["base >= 2.1"]
 }
