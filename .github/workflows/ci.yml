@@ -50,7 +50,7 @@ jobs:
       - run: test/e2e/kt-prototypes.sh
         env:
           KUBETORIO_FACTORIO_IMAGE: kubetorio-factorio:ci
-      - name: Headless oracle harness
-        run: cd bridge && go test ./internal/headless -run TestHeadlessOracle -count=1 -v
+      - name: Headless oracle and op tests
+        run: cd bridge && go test ./internal/headless -run 'TestHeadless' -count=1 -v
         env:
           KUBETORIO_FACTORIO_IMAGE: kubetorio-factorio:ci

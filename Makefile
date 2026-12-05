@@ -46,7 +46,7 @@ image:
 e2e: build mod-zip image
 	cd $(BRIDGE_DIR) && KUBETORIO_FACTORIO_IMAGE="$(FACTORIO_IMAGE)" \
 		KUBETORIO_MOD_ZIP="../$(MOD_ZIP)" \
-		$(GO) test ./internal/headless -run TestHeadlessOracle -count=1 -v
+		$(GO) test ./internal/headless -run 'TestHeadless' -count=1 -v
 
 dev: mod-zip
 	@command -v docker >/dev/null 2>&1 || { echo "docker is required for make dev"; exit 1; }
