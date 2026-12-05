@@ -74,9 +74,9 @@ temporary copy.
 ## Method
 
 The throwaway harness is `test/spikes/s9-visibility.sh` (one file, standard
-library Python for RCON and save inspection). It refuses to start if another
-Factorio process is running and kills its own server/client/trampoline
-processes on exit.
+library Python for RCON and save inspection). It waits on the shared
+native-Factorio lock, refuses to start if a Factorio process exists outside
+it, and signals only its own server/client/trampoline process groups on exit.
 
 It creates a temporary `s9probe` mod, starts a loopback server from the Steam
 client binary, connects one graphical client with `--mp-connect`, and runs

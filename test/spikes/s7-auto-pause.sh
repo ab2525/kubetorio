@@ -17,6 +17,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/test/spikes/lib/factorio-native-lock.sh"
+factorio_native_lock_acquire
+factorio_native_require_idle "S7"
 RCON_PASSWORD="${S7_RCON_PASSWORD:-kubetorio-s7}"
 if [[ -n "${S7_RCON_ADDR:-}" ]]; then
   RCON_ADDR="$S7_RCON_ADDR"
@@ -57,13 +60,11 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/kubetorio-s7.XXXXXX")"
 GO_TMP=""
 SERVER_PID=""
 cleanup() {
-  if [[ -n "$SERVER_PID" ]]; then
-    kill "$SERVER_PID" >/dev/null 2>&1 || true
-    wait "$SERVER_PID" 2>/dev/null || true
-  fi
+  factorio_native_stop_group "$SERVER_PID"
   if [[ -n "$GO_TMP" ]]; then
     rm -rf "$GO_TMP"
   fi
+  factorio_native_lock_release
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -212,6 +213,7 @@ EOF
 
 start_server() {
   local settings="$1" log="$2"
+  set -m
   "$FACTORIO_BIN" -c "$TMP/config.ini" \
     --start-server "$TMP/saves/s7.zip" \
     --mod-directory "$TMP/mods" \
@@ -220,6 +222,7 @@ start_server() {
     --rcon-bind "$RCON_ADDR" \
     --rcon-password "$RCON_PASSWORD" >"$log" 2>&1 &
   SERVER_PID=$!
+  set +m
   for _ in $(seq 1 60); do
     if ! kill -0 "$SERVER_PID" 2>/dev/null; then
       echo "Factorio exited before RCON was ready:" >&2
@@ -237,11 +240,8 @@ start_server() {
 }
 
 stop_server() {
-  if [[ -n "$SERVER_PID" ]]; then
-    kill "$SERVER_PID" >/dev/null 2>&1 || true
-    wait "$SERVER_PID" 2>/dev/null || true
-    SERVER_PID=""
-  fi
+  factorio_native_stop_group "$SERVER_PID"
+  SERVER_PID=""
 }
 
 # The probe imports bridge/internal/rcon, so its temporary package must live

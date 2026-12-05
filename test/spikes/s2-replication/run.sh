@@ -11,13 +11,15 @@
 #
 #   test/spikes/s2-replication/run.sh
 #
-# Set FACTORIO_BIN to override the client binary. The script refuses to start
-# if another Factorio process is running and kills both of its own processes
-# on exit.
+# Set FACTORIO_BIN to override the client binary. The script holds the shared
+# native-Factorio lock, waits for another native spike instead of racing it,
+# and kills only its own process groups on exit.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$ROOT/test/spikes/lib/factorio-native-lock.sh"
+factorio_native_lock_acquire
 RCON_PASSWORD="${S2_RCON_PASSWORD:-kubetorio-s2}"
 if command -v python3 >/dev/null 2>&1; then
   GAME_PORT="${S2_GAME_PORT:-$(python3 -c 'import socket; s=socket.socket(socket.AF_INET, socket.SOCK_DGRAM); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')}"
@@ -49,13 +51,9 @@ if [[ -z "${FACTORIO_BIN:-}" || ! -x "$FACTORIO_BIN" ]]; then
   echo "Set FACTORIO_BIN to a Factorio client binary with --mp-connect." >&2
   exit 1
 fi
+factorio_native_require_idle "S2"
 if ! "$FACTORIO_BIN" --help 2>&1 | grep -q -- '--mp-connect'; then
   echo "FACTORIO_BIN must be a graphical client build with --mp-connect." >&2
-  exit 1
-fi
-if pgrep -x factorio >/dev/null 2>&1; then
-  echo "Another Factorio process is running; stop it before running S2." >&2
-  pgrep -fl factorio >&2 || true
   exit 1
 fi
 
@@ -63,20 +61,9 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/kubetorio-s2.XXXXXX")"
 SERVER_PID=""
 CLIENT_PID=""
 cleanup() {
-  if [[ -n "$CLIENT_PID" ]]; then
-    kill "$CLIENT_PID" >/dev/null 2>&1 || true
-    wait "$CLIENT_PID" 2>/dev/null || true
-  fi
-  if [[ -n "$SERVER_PID" ]]; then
-    kill "$SERVER_PID" >/dev/null 2>&1 || true
-    wait "$SERVER_PID" 2>/dev/null || true
-  fi
-  # The Steam build can relaunch through a trampoline process. The script
-  # refused to start with a pre-existing Factorio, so anything left is ours.
-  if pgrep -x factorio >/dev/null 2>&1; then
-    pkill -x factorio >/dev/null 2>&1 || true
-    sleep 1
-  fi
+  factorio_native_stop_group "$CLIENT_PID"
+  factorio_native_stop_group "$SERVER_PID"
+  factorio_native_lock_release
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -175,6 +162,7 @@ EOF
   --create "$TMP/s2.zip" \
   --mod-directory "$TMP/mods" >"$TMP/create.log" 2>&1
 
+set -m
 "$FACTORIO_BIN" -c "$TMP/server-config.ini" \
   --start-server "$TMP/s2.zip" \
   --mod-directory "$TMP/mods" \
@@ -183,6 +171,7 @@ EOF
   --rcon-bind "$RCON_ADDR" \
   --rcon-password "$RCON_PASSWORD" >"$TMP/server.log" 2>&1 &
 SERVER_PID=$!
+set +m
 
 RCON=(python3 "$DIR/rcon.py")
 rcon_cmd() {
@@ -196,10 +185,12 @@ if ! "${RCON[@]}" --wait 90 "$RCON_HOST" "$RCON_PORT_ONLY" "$RCON_PASSWORD" /s2-
   exit 1
 fi
 
+set -m
 ( cd "$TMP" && exec "$FACTORIO_BIN" -c "$TMP/client-config.ini" \
   --mp-connect "127.0.0.1:$GAME_PORT" \
   --mod-directory "$TMP/mods" >"$TMP/client.log" 2>&1 ) &
 CLIENT_PID=$!
+set +m
 
 echo "Waiting for the client to join..."
 joined=false
@@ -277,11 +268,9 @@ echo
 # Let the client snapshot the final status tick before stopping it.
 sleep 1
 
-kill "$CLIENT_PID" >/dev/null 2>&1 || true
-wait "$CLIENT_PID" 2>/dev/null || true
+factorio_native_stop_group "$CLIENT_PID"
 CLIENT_PID=""
-kill "$SERVER_PID" >/dev/null 2>&1 || true
-wait "$SERVER_PID" 2>/dev/null || true
+factorio_native_stop_group "$SERVER_PID"
 SERVER_PID=""
 
 if pgrep -x factorio >/dev/null 2>&1; then

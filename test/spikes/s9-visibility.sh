@@ -19,12 +19,16 @@
 #
 #   test/spikes/s9-visibility.sh
 #
-# Set FACTORIO_BIN to override the client binary. The script refuses to start
-# if another Factorio process is running. FACTORIO_BIN must be a graphical
-# client with --mp-connect; the project's pinned 2.0.77 headless image cannot
-# provide the peer-side observation. On 2026-12-04 the only installed client
+# Set FACTORIO_BIN to override the client binary. The script holds the shared
+# native-Factorio lock and refuses to start if a Factorio process is running
+# outside it. FACTORIO_BIN must be a graphical client with --mp-connect; the
+# project's pinned 2.0.77 headless image cannot provide the peer-side observation. On 2026-12-04 the only installed client
 # was 2.1.25, so the run uses it and carries the S2 version caveat.
 set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+source "$ROOT/test/spikes/lib/factorio-native-lock.sh"
+factorio_native_lock_acquire
 
 RCON_PASSWORD="${S9_RCON_PASSWORD:-kubetorio-s9}"
 if command -v python3 >/dev/null 2>&1; then
@@ -55,13 +59,9 @@ if [[ -z "${FACTORIO_BIN:-}" || ! -x "$FACTORIO_BIN" ]]; then
   echo "Set FACTORIO_BIN to a graphical Factorio client with --mp-connect." >&2
   exit 1
 fi
+factorio_native_require_idle "S9"
 if ! "$FACTORIO_BIN" --help 2>&1 | grep -q -- '--mp-connect'; then
   echo "FACTORIO_BIN must be a graphical client build with --mp-connect." >&2
-  exit 1
-fi
-if pgrep -x factorio >/dev/null 2>&1; then
-  echo "Another Factorio process is running; stop it before running S9." >&2
-  pgrep -fl factorio >&2 || true
   exit 1
 fi
 
@@ -71,18 +71,14 @@ CLIENT1_PID=""
 CLIENT2_PID=""
 SERVE_WATCH_PID=""
 cleanup() {
-  for pid in "$SERVE_WATCH_PID" "$CLIENT2_PID" "$CLIENT1_PID" "$SERVER_PID"; do
-    if [[ -n "$pid" ]]; then
-      kill "$pid" >/dev/null 2>&1 || true
-      wait "$pid" 2>/dev/null || true
-    fi
-  done
-  # The Steam build can leave a trampoline/log-upload process. The script
-  # refused to start with a pre-existing Factorio, so anything left is ours.
-  if pgrep -x factorio >/dev/null 2>&1; then
-    pkill -x factorio >/dev/null 2>&1 || true
-    sleep 1
+  if [[ -n "$SERVE_WATCH_PID" ]]; then
+    kill "$SERVE_WATCH_PID" >/dev/null 2>&1 || true
+    wait "$SERVE_WATCH_PID" 2>/dev/null || true
   fi
+  factorio_native_stop_group "$CLIENT2_PID"
+  factorio_native_stop_group "$CLIENT1_PID"
+  factorio_native_stop_group "$SERVER_PID"
+  factorio_native_lock_release
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -483,6 +479,7 @@ rcon_cmd() {
 }
 
 start_server() {
+  set -m
   "$FACTORIO_BIN" -c "$TMP/server-config.ini" \
     --start-server "$TMP/s9.zip" \
     --mod-directory "$TMP/mods" \
@@ -491,6 +488,7 @@ start_server() {
     --rcon-bind "$RCON_ADDR" \
     --rcon-password "$RCON_PASSWORD" >>"$1" 2>&1 &
   SERVER_PID=$!
+  set +m
   if ! python3 "$TMP/rcon.py" --wait 90 127.0.0.1 "$RCON_PORT" "$RCON_PASSWORD" /s9-status >"$TMP/status.json" 2>"$TMP/status.err"; then
     echo "S9 server did not become ready:" >&2
     cat "$TMP/status.err" >&2 || true
@@ -500,11 +498,14 @@ start_server() {
 }
 
 start_client() {
-  local config="$1" log="$2"
+  local config="$1" log="$2" pid
+  set -m
   ( cd "$TMP" && exec "$FACTORIO_BIN" -c "$config" \
     --mp-connect "127.0.0.1:$GAME_PORT" \
     --mod-directory "$TMP/mods" >"$log" 2>&1 ) &
-  echo $!
+  pid=$!
+  set +m
+  echo "$pid"
 }
 
 wait_connected() {
@@ -582,8 +583,7 @@ for name in CLIENT2 CLIENT1 SERVER; do
   pid_var="${name}_PID"
   pid="${!pid_var}"
   if [[ -n "$pid" ]]; then
-    kill "$pid" >/dev/null 2>&1 || true
-    wait "$pid" 2>/dev/null || true
+    factorio_native_stop_group "$pid"
     printf -v "$pid_var" '%s' ''
   fi
 done
@@ -659,8 +659,7 @@ if [[ "$REJOINED" == 1 ]]; then
     echo "client 2 did not join (expected on a single-GUI-instance host)"
     tail -n 12 "$TMP/client2.log" >&2 || true
   fi
-  kill "$CLIENT2_PID" >/dev/null 2>&1 || true
-  wait "$CLIENT2_PID" 2>/dev/null || true
+  factorio_native_stop_group "$CLIENT2_PID"
   CLIENT2_PID=""
 fi
 
