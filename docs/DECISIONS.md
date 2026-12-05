@@ -4,6 +4,40 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-04 — KUB-28: spike S6 private mod sync
+
+- **Private mods work only after an exact-version manual copy.** A client with
+  no copy of `s6private` is refused with `ModsMismatch`. Accepting the
+  join-time sync downloads the portal catalogue, writes the server's private
+  mod into the client's `mod-list.json` as `enabled: false` with the server
+  version, and restarts, but it cannot download a mod that is not on the
+  portal (both `s6private` and `kubetorio` returned 404 from the mod API), so
+  the client still cannot join. A matching zip copied into the client's
+  `mods/` folder is enabled by sync and joins normally; the final check must
+  be the real client handshake, not the mod-list entry.
+- **`--sync-mods` is a false-positive trap.** The headless sync path prints
+  `Mods synced` and exits 0 even when it left a private mod disabled and
+  downloaded nothing. The same applies to a disabled `mod-list.json` entry:
+  it records what the server wants, not what the client has. Do not use
+  either as a join-readiness check.
+- **Exact version is required for private distribution.** Sync records the
+  server's version, but with only `s6private_0.0.2.zip` for a 0.0.1 server it
+  still wrote `enabled: true, version: 0.0.1`; the game then loaded the
+  installed 0.0.2, so the join remained a version mismatch. The manual
+  procedure is `make mod-zip`, copy `dist/kubetorio_<version>.zip` unchanged
+  into `~/Library/Application Support/factorio/mods/`, enable Kubetorio in
+  Mods (or `mod-list.json`), verify the version, then join
+  `127.0.0.1:34197` with the game password (`kubetorio` by default).
+  `test/spikes/s6-mod-sync.sh` backs up and restores the client mod folder.
+- **Distribution consequence.** Private development is viable with the manual
+  copy, but every update needs an exact-version handoff to each client.
+  Decision 0002's public portal target remains the lower-friction option; S6
+  does not change it. Evidence: [spikes/S6-mod-sync.md](spikes/S6-mod-sync.md).
+- **Version caveat.** The run used the installed Steam 2.1.25 client/server,
+  as S2 and S9 did, because the 2.0.77 beta could not be selected
+  non-interactively. Re-confirm the GUI dialog and restart behaviour on the
+  pinned 2.0.77 client when available; the pin itself is unchanged.
+
 ## 2026-12-04 — KUB-31: spike S9 read visibility
 
 - **Read visibility is shared.** On Factorio 2.1.25 (the installed Steam
