@@ -138,26 +138,33 @@ type MapTag struct {
 	Position  *Position `json:"position"`
 }
 
+// ZoneRenderIDs holds the render/tag identifiers a zone owns.
+type ZoneRenderIDs struct {
+	Nameplate uint64 `json:"nameplate"`
+	MapTag    int    `json:"map_tag"`
+}
+
 // Zone is one tracked zone in the oracle. Key and ID are the same stable
 // zone identifier; Key makes the common entity/zone record shape explicit.
 type Zone struct {
-	ID        string       `json:"id"`
-	Key       string       `json:"key"`
-	Kind      string       `json:"kind"`
-	Proto     string       `json:"proto"`
-	Rect      Rect         `json:"rect"`
-	Position  Position     `json:"position"`
-	Label     string       `json:"label"`
-	Status    string       `json:"status"`
-	Badges    []string     `json:"badges"`
-	Gen       uint64       `json:"gen,omitempty"`
-	Flags     []string     `json:"flags,omitempty"`
-	Tint      *Tint        `json:"tint,omitempty"`
-	Surface   string       `json:"surface,omitempty"`
-	Tiles     *ZoneTiles   `json:"tiles,omitempty"`
-	Nameplate *Nameplate   `json:"nameplate,omitempty"`
-	MapTag    *MapTag      `json:"map_tag,omitempty"`
-	Chunks    *ChunkStatus `json:"chunks,omitempty"`
+	ID        string         `json:"id"`
+	Key       string         `json:"key"`
+	Kind      string         `json:"kind"`
+	Proto     string         `json:"proto"`
+	Rect      Rect           `json:"rect"`
+	Position  Position       `json:"position"`
+	Label     string         `json:"label"`
+	Status    string         `json:"status"`
+	Badges    []string       `json:"badges"`
+	Gen       uint64         `json:"gen,omitempty"`
+	Flags     []string       `json:"flags,omitempty"`
+	Tint      *Tint          `json:"tint,omitempty"`
+	Surface   string         `json:"surface,omitempty"`
+	Tiles     *ZoneTiles     `json:"tiles,omitempty"`
+	Nameplate *Nameplate     `json:"nameplate,omitempty"`
+	MapTag    *MapTag        `json:"map_tag,omitempty"`
+	RenderIDs *ZoneRenderIDs `json:"render_ids,omitempty"`
+	Chunks    *ChunkStatus   `json:"chunks,omitempty"`
 }
 
 // StorageSummary reports the spec 7.2 storage collections without making

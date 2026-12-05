@@ -772,6 +772,7 @@ local function zone_dump(ctx, id, zone)
     gen = zone.gen,
     flags = json_array(zone.flags),
     tint = zone.tint,
+    render_ids = zone.render_ids or JSON_NULL,
     tiles = tiles,
     nameplate = nameplate,
     map_tag = map_tag,
@@ -881,6 +882,8 @@ local function update_zone_nameplate(surface, zone)
     color,
     1.0
   )
+  zone.render_ids = zone.render_ids or {}
+  zone.render_ids.nameplate = zone.nameplate_render_id
 end
 
 local function update_zone_map_tag(surface, zone)
@@ -908,6 +911,8 @@ local function update_zone_map_tag(surface, zone)
   end
   zone.map_tag_text = label
   zone.map_tag_position = position
+  zone.render_ids = zone.render_ids or {}
+  zone.render_ids.map_tag = tag ~= nil and tag.valid and tag.tag_number or nil
 end
 
 local function remove_zone(ctx, id)

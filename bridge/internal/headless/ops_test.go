@@ -73,8 +73,11 @@ func TestHeadlessSurfaceZoneOps(t *testing.T) {
 	if surface.Label != "Ops Test" {
 		t.Fatalf("surface label = %q", surface.Label)
 	}
-	if !surface.Exists || !surface.LabTiles || !surface.AlwaysDay {
-		t.Fatalf("surface flags = exists:%t lab:%t day:%t", surface.Exists, surface.LabTiles, surface.AlwaysDay)
+	if !surface.Exists || !surface.LabTiles || !surface.AlwaysDay || surface.Darkness != 0 {
+		t.Fatalf("surface flags = exists:%t lab:%t day:%t darkness:%f", surface.Exists, surface.LabTiles, surface.AlwaysDay, surface.Darkness)
+	}
+	if surface.TileCounts.Lab == 0 {
+		t.Fatalf("surface has no generated lab tiles: %+v", surface.TileCounts)
 	}
 	if !surface.NoEnemies || !surface.NoEnemiesMode || surface.EnemyCount != 0 {
 		t.Fatalf("surface enemies = no_enemies:%t mode:%t count:%d", surface.NoEnemies, surface.NoEnemiesMode, surface.EnemyCount)
@@ -230,6 +233,9 @@ func assertZoneRender(t *testing.T, zone oracle.Zone, label string) {
 	}
 	if zone.Nameplate == nil || !zone.Nameplate.Valid || zone.Nameplate.Text != label {
 		t.Fatalf("nameplate = %+v, want %q", zone.Nameplate, label)
+	}
+	if zone.RenderIDs == nil || zone.RenderIDs.Nameplate != zone.Nameplate.RenderID {
+		t.Fatalf("zone render ids = %+v", zone.RenderIDs)
 	}
 	if zone.MapTag == nil || !zone.MapTag.Valid || zone.MapTag.Text != label {
 		t.Fatalf("map tag = %+v, want %q", zone.MapTag, label)
