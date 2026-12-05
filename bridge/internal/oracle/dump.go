@@ -43,21 +43,128 @@ type Entity struct {
 	Tags     map[string]string `json:"tags,omitempty"`
 }
 
+// ContextState is the ctx.state display state held by the mod.
+type ContextState struct {
+	Ctx           string `json:"ctx"`
+	Connected     bool   `json:"connected"`
+	ServerVersion string `json:"server_version"`
+	Mode          string `json:"mode"`
+	Frozen        bool   `json:"frozen"`
+}
+
+// Plaza is the context's origin display text.
+type Plaza struct {
+	Text     string `json:"text"`
+	RenderID uint64 `json:"render_id"`
+	Valid    bool   `json:"valid"`
+	Visible  bool   `json:"visible"`
+}
+
+// ChunkStatus reports generation and chart coverage for an area.
+type ChunkStatus struct {
+	Total           int  `json:"total"`
+	Generated       int  `json:"generated"`
+	Charted         int  `json:"charted"`
+	Prepared        bool `json:"prepared"`
+	ChartRequested  bool `json:"chart_requested"`
+	GenerationCalls int  `json:"generation_calls"`
+	ChartCalls      int  `json:"chart_calls"`
+}
+
+// TileCounts summarises the district tiles currently painted on a surface.
+type TileCounts struct {
+	Lab         int `json:"lab"`
+	District    int `json:"district"`
+	Plot        int `json:"plot"`
+	Border      int `json:"border"`
+	BorderLeft  int `json:"border_left"`
+	BorderRight int `json:"border_right"`
+}
+
+// Surface is the context surface and its plaza, as exposed by /kt-dump.
+type Surface struct {
+	Ctx              string        `json:"ctx"`
+	Name             string        `json:"name"`
+	Surface          string        `json:"surface"`
+	Label            string        `json:"label"`
+	Exists           bool          `json:"exists"`
+	LabTiles         bool          `json:"lab_tiles"`
+	AlwaysDay        bool          `json:"always_day"`
+	Darkness         float64       `json:"darkness"`
+	PeacefulMode     bool          `json:"peaceful_mode"`
+	NoEnemiesMode    bool          `json:"no_enemies_mode"`
+	EnemyCount       int           `json:"enemy_count"`
+	NoEnemies        bool          `json:"no_enemies"`
+	GenerationCalls  int           `json:"generation_calls"`
+	ChartCalls       int           `json:"chart_calls"`
+	ChartRequested   bool          `json:"chart_requested"`
+	WorldInitialized bool          `json:"world_initialized"`
+	GeneratedChunks  int           `json:"generated_chunks"`
+	ChunksGenerated  int           `json:"chunks_generated"`
+	ChunksCharted    int           `json:"chunks_charted"`
+	ChunksTotal      int           `json:"chunks_total"`
+	PlazaChunks      ChunkStatus   `json:"plaza_chunks"`
+	Chunks           ChunkStatus   `json:"chunks"`
+	TileCounts       TileCounts    `json:"tile_counts"`
+	ChartTags        int           `json:"chart_tags"`
+	State            *ContextState `json:"state"`
+	Plaza            *Plaza        `json:"plaza"`
+}
+
+// ZoneTiles reports the tile names painted inside a zone.
+type ZoneTiles struct {
+	Painted    bool   `json:"painted"`
+	PaintCalls int    `json:"paint_calls"`
+	Plot       string `json:"plot"`
+	Border     string `json:"border"`
+	Corner     string `json:"corner"`
+	Inside     string `json:"inside"`
+	Center     string `json:"center"`
+}
+
+// Nameplate is a zone's world text object.
+type Nameplate struct {
+	Text     string    `json:"text"`
+	RenderID uint64    `json:"render_id"`
+	Valid    bool      `json:"valid"`
+	Target   *Position `json:"target"`
+}
+
+// MapTag is a zone's chart tag.
+type MapTag struct {
+	Text      string    `json:"text"`
+	TagNumber int       `json:"tag_number"`
+	Valid     bool      `json:"valid"`
+	Position  *Position `json:"position"`
+}
+
+// ZoneRenderIDs holds the render/tag identifiers a zone owns.
+type ZoneRenderIDs struct {
+	Nameplate uint64 `json:"nameplate"`
+	MapTag    int    `json:"map_tag"`
+}
+
 // Zone is one tracked zone in the oracle. Key and ID are the same stable
 // zone identifier; Key makes the common entity/zone record shape explicit.
 type Zone struct {
-	ID       string   `json:"id"`
-	Key      string   `json:"key"`
-	Kind     string   `json:"kind"`
-	Proto    string   `json:"proto"`
-	Rect     Rect     `json:"rect"`
-	Position Position `json:"position"`
-	Label    string   `json:"label"`
-	Status   string   `json:"status"`
-	Badges   []string `json:"badges"`
-	Gen      uint64   `json:"gen,omitempty"`
-	Flags    []string `json:"flags,omitempty"`
-	Tint     *Tint    `json:"tint,omitempty"`
+	ID        string         `json:"id"`
+	Key       string         `json:"key"`
+	Kind      string         `json:"kind"`
+	Proto     string         `json:"proto"`
+	Rect      Rect           `json:"rect"`
+	Position  Position       `json:"position"`
+	Label     string         `json:"label"`
+	Status    string         `json:"status"`
+	Badges    []string       `json:"badges"`
+	Gen       uint64         `json:"gen,omitempty"`
+	Flags     []string       `json:"flags,omitempty"`
+	Tint      *Tint          `json:"tint,omitempty"`
+	Surface   string         `json:"surface,omitempty"`
+	Tiles     *ZoneTiles     `json:"tiles,omitempty"`
+	Nameplate *Nameplate     `json:"nameplate,omitempty"`
+	MapTag    *MapTag        `json:"map_tag,omitempty"`
+	RenderIDs *ZoneRenderIDs `json:"render_ids,omitempty"`
+	Chunks    *ChunkStatus   `json:"chunks,omitempty"`
 }
 
 // StorageSummary reports the spec 7.2 storage collections without making
@@ -69,6 +176,7 @@ type StorageSummary struct {
 	Zones           int  `json:"zones"`
 	Pending         int  `json:"pending"`
 	Outbox          int  `json:"outbox"`
+	Surfaces        int  `json:"surfaces"`
 	Frozen          bool `json:"frozen"`
 }
 
@@ -77,6 +185,8 @@ type Dump struct {
 	Ctx        string         `json:"ctx"`
 	Generation uint64         `json:"generation"`
 	Frozen     bool           `json:"frozen"`
+	Surface    *Surface       `json:"surface"`
+	CtxState   *ContextState  `json:"ctx_state"`
 	Entities   []Entity       `json:"entities"`
 	Zones      []Zone         `json:"zones"`
 	Storage    StorageSummary `json:"storage"`
@@ -92,6 +202,8 @@ type Snapshot struct {
 	Ctx        string
 	Generation uint64
 	Frozen     bool
+	Surface    *Surface
+	CtxState   *ContextState
 	Entities   map[string]Entity
 	Zones      map[string]Zone
 }
@@ -124,6 +236,8 @@ func Merge(pages []Dump) (Snapshot, error) {
 		Ctx:        first.Ctx,
 		Generation: first.Generation,
 		Frozen:     first.Frozen,
+		Surface:    first.Surface,
+		CtxState:   first.CtxState,
 		Entities:   make(map[string]Entity),
 		Zones:      make(map[string]Zone),
 	}
