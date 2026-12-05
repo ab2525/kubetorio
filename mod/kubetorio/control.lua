@@ -1,6 +1,6 @@
 -- Kubetorio control stage. M1 applies the surface, context-state, zone,
--- entity, link and alert op slice, and exposes the result through /kt-dump.
--- Resync and intent op handlers arrive with later milestone tickets. All
+-- entity, link, alert and resync op slice, and exposes the result through
+-- /kt-dump. Intent op handlers arrive with later milestone tickets. All
 -- state belongs in storage and is rebuilt on_load.
 
 -- Protocol version is major.minor, set at startup in settings.lua. The
@@ -1144,6 +1144,7 @@ local function handle_zone_upsert(op)
   zone.label = label
   zone.tint = tint
   zone.flags = flags
+  zone.gen = storage.generation[ctx] or 0
 
   prepare_zone_chunks(surface, zone)
   paint_zone(surface, zone)
@@ -1694,6 +1695,74 @@ script.on_event(defines.events.on_built_entity, handle_player_built)
 script.on_event(defines.events.on_object_destroyed, handle_object_destroyed)
 script.on_nth_tick(ALERT_CLEANUP_INTERVAL, expire_alerts)
 
+local function normalise_generation(raw, name)
+  if type(raw) ~= "number" or raw ~= math.floor(raw) or raw < 0 then
+    error(name .. " must be a non-negative integer")
+  end
+  return raw
+end
+
+-- resync.begin starts a mark-and-sweep generation for one context. The
+-- bridge supplies a monotonically increasing generation, so re-delivery of
+-- the same begin is idempotent. A missing or zero generation falls back to
+-- incrementing the mod's counter, which also lets a bare begin bump it.
+local function handle_resync_begin(op)
+  local ctx = require_ctx(op)
+  local current = storage.generation[ctx] or 0
+  if op.generation == nil then
+    storage.generation[ctx] = current + 1
+    return true
+  end
+
+  local requested = normalise_generation(op.generation, "generation")
+  if requested == 0 then
+    storage.generation[ctx] = current + 1
+    return true
+  end
+  if requested < current then
+    error("resync.begin generation " .. requested
+      .. " is older than current generation " .. current)
+  end
+  storage.generation[ctx] = requested
+  return true
+end
+
+-- resync.end sweeps everything the current generation did not touch. Entity
+-- and zone upserts stamp their record with the generation, so the bridge
+-- only has to re-send the desired set between begin and end. A stale end for
+-- another generation is rejected rather than deleting the wrong world.
+local function handle_resync_end(op)
+  local ctx = require_ctx(op)
+  local generation = storage.generation[ctx] or 0
+  if op.generation ~= nil then
+    local requested = normalise_generation(op.generation, "generation")
+    if requested ~= 0 and requested ~= generation then
+      error("resync.end generation " .. requested
+        .. " does not match current generation " .. generation)
+    end
+  end
+
+  local entity_map = storage.entities[ctx]
+  if entity_map ~= nil then
+    for key, record in pairs(entity_map) do
+      if (record.gen or 0) ~= generation then
+        clear_alerts_for_entity(ctx, key)
+        destroy_entity_record(ctx, key)
+      end
+    end
+  end
+
+  local zone_map = storage.zones[ctx]
+  if zone_map ~= nil then
+    for id, zone in pairs(zone_map) do
+      if (zone.gen or 0) ~= generation then
+        remove_zone(ctx, id)
+      end
+    end
+  end
+  return true
+end
+
 local op_handlers = {
   ["surface.ensure"] = handle_surface_ensure,
   ["ctx.state"] = handle_ctx_state,
@@ -1705,6 +1774,8 @@ local op_handlers = {
   ["link.upsert"] = handle_link_upsert,
   ["link.remove"] = handle_link_remove,
   ["alert"] = handle_alert,
+  ["resync.begin"] = handle_resync_begin,
+  ["resync.end"] = handle_resync_end,
 }
 
 local function apply_op(op)
