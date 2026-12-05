@@ -2,7 +2,7 @@
 # Throwaway spike S7 (KUB-29): does the headless server process RCON commands
 # and apply their Lua effects while auto-paused with no players?
 #
-# It starts a disposable Factorio 2.0.77 server with auto_pause=true and no
+# It starts a disposable Factorio 2.1.25 server with auto_pause=true and no
 # players, then checks:
 #   - whether the simulation advances while idle, and what game.tick_paused says;
 #   - whether RCON commands run, advance ticks, run on_tick, and mutate state;
@@ -11,7 +11,7 @@
 #   - the same mutations under an explicit game.tick_paused = true;
 #   - a control run with auto_pause=false.
 #
-# Requires Go and a Factorio 2.0.77 binary. Set FACTORIO_BIN if it is not in a
+# Requires Go and a Factorio 2.1.25 binary. Set FACTORIO_BIN if it is not in a
 # standard location. Everything is created under a temporary directory and
 # removed on exit. Nothing is added to the bridge's production packages.
 set -euo pipefail
@@ -49,7 +49,7 @@ if [[ -z "${FACTORIO_BIN:-}" ]] && command -v factorio >/dev/null 2>&1; then
   FACTORIO_BIN="$(command -v factorio)"
 fi
 if [[ -z "${FACTORIO_BIN:-}" || ! -x "$FACTORIO_BIN" ]]; then
-  echo "Set FACTORIO_BIN to a Factorio 2.0.77 binary." >&2
+  echo "Set FACTORIO_BIN to a Factorio 2.1.25 binary." >&2
   exit 1
 fi
 
@@ -76,8 +76,8 @@ cat > "$TMP/mods/s7probe/info.json" <<'EOF'
   "version": "0.0.1",
   "title": "S7 auto-pause probe",
   "author": "kubetorio",
-  "factorio_version": "2.0",
-  "dependencies": ["base >= 2.0"]
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1"]
 }
 EOF
 

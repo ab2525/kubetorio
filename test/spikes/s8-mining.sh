@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
 # Throwaway spike S8 (KUB-30): verify mined-entity events and same-tick
-# replacement for kt-* prototypes with no mining result on Factorio 2.0.77.
+# replacement for kt-* prototypes with no mining result on Factorio 2.1.25.
 #
 # The probe creates a temporary s8probe mod, starts a loopback headless
-# server, connects a local 2.0.77 client with --mp-connect, and runs the test
+# server, connects a local 2.1.25 client with --mp-connect, and runs the test
 # suite over RCON. A client is needed because player.mine_entity requires a
-# player character and a 2.0.77 headless server has no players; 2.0.77 also
-# has no --test-scenario (the 2.1 headless-with-a-player flag). The server is
+# player character and the headless server has no players. The server is
 # still headless and every assertion runs server-side over RCON.
 #
 # It checks, for kt-* prototypes with minable = {mining_time = ...} and no
@@ -20,7 +19,7 @@
 #   - minable = nil can neither be mined nor marked for deconstruction, so it
 #     is not a valid kt-* prototype setting.
 #
-# Requires Go, python3 (for free ports) and a Factorio 2.0.77 client binary
+# Requires Go, python3 (for free ports) and a Factorio 2.1.25 client binary
 # with --mp-connect. Set FACTORIO_BIN if it is not in a standard location.
 #
 #   FACTORIO_BIN=/path/to/factorio test/spikes/s8-mining.sh
@@ -53,7 +52,7 @@ if [[ -z "${FACTORIO_BIN:-}" ]] && command -v factorio >/dev/null 2>&1; then
   FACTORIO_BIN="$(command -v factorio)"
 fi
 if [[ -z "${FACTORIO_BIN:-}" || ! -x "$FACTORIO_BIN" ]]; then
-  echo "Set FACTORIO_BIN to a Factorio 2.0.77 client binary." >&2
+  echo "Set FACTORIO_BIN to a Factorio 2.1.25 client binary." >&2
   exit 1
 fi
 if ! "$FACTORIO_BIN" --help 2>&1 | grep -q -- '--mp-connect'; then
@@ -83,8 +82,8 @@ trap cleanup EXIT
 
 VERSION="$("$FACTORIO_BIN" --version 2>&1 | head -n 1)"
 echo "Factorio: $VERSION"
-if [[ "$VERSION" != *"2.0.77"* ]]; then
-  echo "warning: this spike was verified on 2.0.77" >&2
+if [[ "$VERSION" != *"2.1.25"* ]]; then
+  echo "warning: this spike now targets 2.1.25" >&2
 fi
 echo "Game:     127.0.0.1:$GAME_PORT"
 echo "RCON:     $RCON_ADDR"
@@ -98,8 +97,8 @@ cat > "$TMP/mods/s8probe/info.json" <<'EOF'
   "version": "0.0.1",
   "title": "S8 mining event probe",
   "author": "kubetorio",
-  "factorio_version": "2.0",
-  "dependencies": ["base >= 2.0"]
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1"]
 }
 EOF
 
