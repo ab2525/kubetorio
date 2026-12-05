@@ -38,6 +38,68 @@ keeps the implementation-level answers beside the code.
   non-interactively. Re-confirm the GUI dialog and restart behaviour on the
   pinned 2.0.77 client when available; the pin itself is unchanged.
 
+## 2026-12-04 — KUB-31: spike S9 read visibility
+
+- **Read visibility is shared.** On Factorio 2.1.25 (the installed Steam
+  client; 2.0.77 is still the product pin), a server and one loopback client
+  both received RCON payloads for a world label, a one-player GUI payload and
+  log lines. The client could read the label (rendering text and chart tag)
+  and the GUI text-box back from its own state. The one-player GUI was not a
+  privacy boundary: the payload was in the replicated command, in the saved
+  GUI, and in the map served to the rejoining client. A second graphical
+  client could not be kept as a stable peer (the server never reported two
+  connected players; across attempts the second process was refused or
+  crashed in Steam), so
+  the non-target-peer evidence comes from the save and the rejoining client,
+  not from a second live screen. Evidence:
+  `docs/spikes/S9-visibility.md` and `test/spikes/s9-visibility.sh` (28/28
+  checks).
+- **Saves are the disclosure boundary.** Decompressing the `level.datN` zlib
+  streams showed the label, GUI payload, pod-log line and `game.print` line in
+  the server save and in the exact `mp-save-*.zip` served to the rejoining
+  client. After a server restart the one-player GUI still existed with its
+  payload while the player was disconnected, and the rejoining client read it
+  again. Treat every bridge-to-mod payload as visible to all players and
+  persistent in saves/autosaves; per-player RBAC applies to writes only.
+  `gui.data` must not carry secret values, and pod logs keep the double
+  opt-in/default-off rule and the warning that lines reach every client and
+  are stored in saves.
+- **`log()` is not game state.** A `log()` token executed on the client and
+  appeared in its `factorio-current.log`, but was absent from the save. Use
+  `game.print`/GUI text for player-visible log lines and do not use `log()` as
+  the bridge's log-delivery mechanism or as a save-visibility oracle.
+- **Version caveat.** The run used 2.1.25 because Steam auto-updated the only
+  installed client and the 2.0.77 beta cannot be selected non-interactively
+  (the S2 constraint). The throwaway mod is patched to the running
+  major.minor; the product pin is unchanged. Re-run on 2.0.77 when a client is
+  available.
+
+## 2026-12-04 — KUB-24: spike S2 RCON replication
+
+- **RCON commands are replicated as input actions.** With a real Steam
+  client connected, a counter incremented inside every RCON command handler
+  advanced identically on both peers (148 at the last common tick), and
+  `storage` written inside an RCON command appeared in the client's own
+  `storage` (`s2_marker = "final"`, `s2_counter = 60`). Entity sets matched
+  at the same tick: 2,010 common ticks with zero mismatches at lag 0, while
+  lag 1 already had 80. The client stayed connected, no `desync` line
+  appeared in either log and no desync report was written. Evidence:
+  `docs/spikes/S2-replication.md` and
+  `test/spikes/s2-replication/`.
+- **Transport consequence.** `/kt-apply` ops applied inside an RCON command
+  handler are safe: the command runs on the server and every client, so
+  command-driven world and storage changes converge. Command handlers must
+  be deterministic and must not read server-only state. Storage written
+  outside a replicated command would not reach clients. `rcon.print` is
+  callable on the client during command execution (the RCON caller still
+  receives only the server's reply).
+- **Version caveat.** Steam had auto-updated the only installed client to
+  **2.1.25** (build 88022), and the 2.0.77 beta could not be selected
+  non-interactively. The spike therefore ran a loopback 2.1.25 server and
+  the 2.1.25 Steam client, not the pinned 2.0.77 dev image. Re-run
+  `test/spikes/s2-replication/run.sh` on 2.0.77 when a 2.0.77 client is
+  available; the product pin is unchanged.
+
 ## 2026-12-04 — KUB-30: spike S8 mining events
 
 - **No-result `kt-*` prototypes must be minable with no result, not
