@@ -437,6 +437,21 @@ local function recognised_kt_proto(name)
     and entity_prototype(name) ~= nil
 end
 
+-- Transport belts only exist on tile centres: create_entity with
+-- snap_to_grid=false returns nil at any other position. Snap belt positions to
+-- the tile centre the engine would choose anyway, then keep exact placement
+-- for the other prototypes.
+local function placement_position(proto, position)
+  local prototype = entity_prototype(proto)
+  if prototype ~= nil and prototype.type == "transport-belt" then
+    return {
+      x = math.floor(position.x) + 0.5,
+      y = math.floor(position.y) + 0.5,
+    }
+  end
+  return position
+end
+
 local function tracked_entity(ctx, key)
   local entity_map = storage.entities[ctx]
   local record = entity_map ~= nil and entity_map[key] or nil
@@ -1340,7 +1355,7 @@ local function handle_ent_upsert(op)
   if not recognised_kt_proto(proto) then
     error("unknown kt-* prototype " .. proto)
   end
-  local position = normalise_position(op.pos, "pos")
+  local position = placement_position(proto, normalise_position(op.pos, "pos"))
   local direction = normalise_direction(op.dir)
   local label = string_field(op.label, "", "label")
   local status = string_field(op.status, "", "status")
@@ -1360,17 +1375,24 @@ local function handle_ent_upsert(op)
   local entity = record ~= nil and record.entity or nil
   local generation = storage.generation[ctx] or 0
 
-  if record ~= nil and entity ~= nil and entity.valid and record.proto == proto then
+  local update_in_place = record ~= nil and entity ~= nil and entity.valid and record.proto == proto
+  if update_in_place then
     ensure_entity_tracking(ctx, key, record)
     if entity.supports_direction then
       entity.direction = direction
     end
     local current = entity.position
     if current.x ~= position.x or current.y ~= position.y then
-      if not entity.teleport(position) then
+      if entity.type == "transport-belt" then
+        -- Belts cannot be teleported, so replace the entity below.
+        update_in_place = false
+      elseif not entity.teleport(position) then
         error("could not move " .. key)
       end
     end
+  end
+
+  if update_in_place then
     record.label = label
     record.status = status
     record.badges = badges
