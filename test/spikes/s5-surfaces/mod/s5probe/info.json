@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "title": "S5 surface probe",
   "author": "kubetorio",
-  "factorio_version": "2.0",
+  "factorio_version": "2.1",
   "description": "Throwaway S5 probe for surfaces, teleport, remote view and chunk charting.",
-  "dependencies": ["base >= 2.0"]
+  "dependencies": ["base >= 2.1"]
 }

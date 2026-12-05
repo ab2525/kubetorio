@@ -4,6 +4,7 @@
     { "name": "kubetorio", "enabled": true },
     { "name": "elevated-rails", "enabled": false },
     { "name": "quality", "enabled": false },
+    { "name": "recycler", "enabled": false },
     { "name": "space-age", "enabled": false }
   ]
 }

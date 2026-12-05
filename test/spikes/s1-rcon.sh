@@ -36,9 +36,9 @@ cat > "$WORK/mod/s1probe/info.json" <<'JSON'
   "version": "0.0.1",
   "title": "S1 RCON probe (throwaway)",
   "author": "kubetorio",
-  "factorio_version": "2.0",
+  "factorio_version": "2.1",
   "description": "Throwaway RCON size/throughput probe for spike S1.",
-  "dependencies": ["base >= 2.0"]
+  "dependencies": ["base >= 2.1"]
 }
 JSON
 cat > "$WORK/mod/s1probe/control.lua" <<'LUA'
@@ -348,7 +348,7 @@ def throughput():
 
 
 wait_ready()
-print("server: factorio 2.0.77 headless, RCON loopback, mode=%s" % ("full" if FULL else "quick"))
+print("server: factorio 2.1.25 headless, RCON loopback, mode=%s" % ("full" if FULL else "quick"))
 command_sizes()
 reply_sizes()
 throughput()

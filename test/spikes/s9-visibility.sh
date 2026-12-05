@@ -22,8 +22,8 @@
 # Set FACTORIO_BIN to override the client binary. The script holds the shared
 # native-Factorio lock and refuses to start if a Factorio process is running
 # outside it. FACTORIO_BIN must be a graphical client with --mp-connect; the
-# project's pinned 2.0.77 headless image cannot provide the peer-side observation. On 2026-12-04 the only installed client
-# was 2.1.25, so the run uses it and carries the S2 version caveat.
+# headless image cannot provide the peer-side observation. The harness patches
+# the throwaway mod to the running major.minor.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -85,8 +85,8 @@ trap cleanup EXIT
 
 VERSION="$("$FACTORIO_BIN" --version 2>&1 | head -n 1)"
 echo "Factorio: $VERSION"
-if [[ "$VERSION" != *"2.0.77"* ]]; then
-  echo "warning: the project pin is 2.0.77; this run uses the installed client (see the S2 caveat)" >&2
+if [[ "$VERSION" != *"2.1.25"* ]]; then
+  echo "warning: this spike was verified on 2.1.25" >&2
 fi
 echo "Game:     127.0.0.1:$GAME_PORT"
 echo "RCON:     $RCON_ADDR"
@@ -100,11 +100,11 @@ cat > "$TMP/mods/s9probe/info.json" <<'EOF'
   "version": "0.0.1",
   "title": "S9 read-visibility probe",
   "author": "kubetorio",
-  "factorio_version": "2.0",
-  "dependencies": ["base >= 2.0"]
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1"]
 }
 EOF
-# 2.1 clients reject a 2.0 declaration; the repo stays on the 2.0 pin.
+# 2.1 clients reject a 2.0 declaration; patch the throwaway copy.
 VERSION_MM="$(printf '%s' "$VERSION" | sed -E 's/.*Version: ([0-9]+\.[0-9]+).*/\1/')"
 python3 - "$VERSION_MM" "$TMP/mods/s9probe/info.json" <<'PY'
 import json, sys

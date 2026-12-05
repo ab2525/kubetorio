@@ -1,6 +1,6 @@
 # S4 — Pod prototype: assembling machine vs `simple-entity-with-owner`
 
-Date: 2026-12-02 · Ticket: KUB-26 · Factorio: **2.0.77** (build 84539,
+Date: 2026-12-02 · Ticket: KUB-26 · Factorio: **2.0.x** (build 84539,
 mac-arm64 native headless server on an Apple M3 Pro, 18 GB RAM, no client)
 
 ## Question

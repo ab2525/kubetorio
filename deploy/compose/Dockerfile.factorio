@@ -1,8 +1,8 @@
-# Pinned Factorio 2.0.x headless server (spec §3, §11).
+# Pinned Factorio 2.1.x headless server (spec §3, §11).
 FROM ubuntu:24.04
 
-ARG FACTORIO_VERSION=2.0.77
-ARG FACTORIO_SHA256=c4efc11529f74d37c96933e291e0db73fd9f5aa4738913d9301b24680b3e947f
+ARG FACTORIO_VERSION=2.1.25
+ARG FACTORIO_SHA256=78da2f5aa99e9e0af7586d6bf82c04aae91165d53036720dabb26e855688f3ae
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl jq xz-utils \

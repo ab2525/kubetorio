@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Throwaway spike S4 (KUB-26): compare the two pod prototype candidates with
-# 5,000 entities each on a headless Factorio 2.0.77 server.
+# 5,000 entities each on a headless Factorio 2.1.25 server.
 #
 #   (a) assembling machine with a void energy source and a hidden
 #       ingredient-free fixed recipe, so the working animation runs natively;
@@ -12,7 +12,7 @@
 # update throughput with --benchmark. It prints the numbers used in
 # docs/spikes/S4-pod-prototype.md.
 #
-# Requires Go and a Factorio 2.0.77 binary. Set FACTORIO_BIN if it is not in a
+# Requires Go and a Factorio 2.1.25 binary. Set FACTORIO_BIN if it is not in a
 # standard location. The script creates a temporary mod, save and user-data
 # directory, starts a loopback-only headless server, runs the probe, benchmarks
 # the saved maps, and removes everything it created.
@@ -51,7 +51,7 @@ if [[ -z "${FACTORIO_BIN:-}" ]] && command -v factorio >/dev/null 2>&1; then
   FACTORIO_BIN="$(command -v factorio)"
 fi
 if [[ -z "${FACTORIO_BIN:-}" || ! -x "$FACTORIO_BIN" ]]; then
-  echo "Set FACTORIO_BIN to a Factorio 2.0.77 binary." >&2
+  echo "Set FACTORIO_BIN to a Factorio 2.1.25 binary." >&2
   exit 1
 fi
 
@@ -80,8 +80,8 @@ cat > "$TMP/mods/s4probe/info.json" <<'EOF'
   "version": "0.0.1",
   "title": "S4 pod prototype probe",
   "author": "kubetorio",
-  "factorio_version": "2.0",
-  "dependencies": ["base >= 2.0"]
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1"]
 }
 EOF
 

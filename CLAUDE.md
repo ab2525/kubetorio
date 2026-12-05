@@ -11,9 +11,9 @@ bridge (spec §2–3).
   Chosen for client-go informers and impersonation
   (`docs/decisions/0001-stack-go-bridge-lua-factorio-mod.md`).
 - **Mod:** plain Lua in `mod/kubetorio` (`info.json`, `data.lua`, `control.lua`,
-  `settings.lua`), loaded by a stock Factorio stable 2.0.x headless server.
-  The server image is pinned to 2.0.77 in `deploy/compose/Dockerfile.factorio`;
-  `info.json` uses `factorio_version` `"2.0"` because the mod format only
+  `settings.lua`), loaded by a stock Factorio stable 2.1.x headless server.
+  The server image is pinned to 2.1.25 in `deploy/compose/Dockerfile.factorio`;
+  `info.json` uses `factorio_version` `"2.1"` because the mod format only
   accepts major.minor.
 - **Transport:** RCON both ways — bridge-to-mod custom commands, mod-to-bridge
   `rcon.print` polling (decision 0001).

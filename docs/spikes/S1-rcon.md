@@ -1,7 +1,7 @@
 # S1 — RCON command size and throughput
 
 **Date:** 2026-12-02
-**Server:** pinned Factorio 2.0.77 headless image (`make image`), stock RCON
+**Server:** the Factorio 2.0.x headless image pinned at the time (`make image`), stock RCON
 loopback, `auto_pause=false`, no players connected.
 **Probe:** `test/spikes/s1-rcon.sh` (throwaway; not part of CI). It boots the
 server with a temporary `s1probe` mod, drives RCON from a small Python client,
@@ -122,7 +122,7 @@ does, not RCON's burst capacity.
 
 ## Conclusions
 
-- The Source RCON 4096-byte assumption is false for Factorio 2.0.77. Inbound
+- The Source RCON 4096-byte assumption is false for Factorio 2.0.x. Inbound
   commands are capped at 100 MiB on the wire; outbound replies survived to at
   least 512 MiB.
 - Keep `factorio.rcon.maxCommandBytes` at **3500 bytes of encoded `/kt-apply`
