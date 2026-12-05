@@ -2,11 +2,10 @@
 -- world commands, events and GUIs arrive with later milestone tickets.
 -- All state belongs in storage and is rebuilt on_load.
 
--- Protocol version is major.minor. The bridge refuses a major mismatch and
--- tolerates minor differences.
-local PROTOCOL_MAJOR = 1
-local PROTOCOL_MINOR = 0
-local PROTOCOL_VERSION = PROTOCOL_MAJOR .. "." .. PROTOCOL_MINOR
+-- Protocol version is major.minor, set at startup in settings.lua. The
+-- bridge refuses a major mismatch and tolerates minor differences.
+local protocol_setting = settings.startup["kubetorio-protocol-version"]
+local PROTOCOL_VERSION = protocol_setting and protocol_setting.value or "1.0"
 
 local function generation_map()
   local generations = {}
