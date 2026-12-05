@@ -1,7 +1,7 @@
--- Kubetorio control stage. M1 applies the surface, context-state and zone op
--- slice, and exposes the result through /kt-dump. Entity, link, resync and
--- intent op handlers arrive with later milestone tickets. All state belongs in
--- storage and is rebuilt on_load.
+-- Kubetorio control stage. M1 applies the surface, context-state, zone,
+-- entity, link and alert op slice, and exposes the result through /kt-dump.
+-- Resync and intent op handlers arrive with later milestone tickets. All
+-- state belongs in storage and is rebuilt on_load.
 
 -- Protocol version is major.minor, set at startup in settings.lua. The
 -- bridge refuses a major mismatch and tolerates minor differences.
@@ -19,6 +19,32 @@ local PLAZA_TARGET = { x = 0, y = -2 }
 -- /kt-dump pages are deliberately bounded so a reply stays well below the
 -- bridge's 1 MiB RCON packet limit while remaining useful for fixtures.
 local DUMP_PAGE_SIZE = 100
+
+-- Alert TTLs are expressed in seconds by the protocol. The mod uses game
+-- ticks for expiry; the bridge owns wall-clock scheduling (spec section 12
+-- M6). One second is 60 ticks at the normal simulation rate.
+local TICKS_PER_SECOND = 60
+local ALERT_CLEANUP_INTERVAL = 30
+
+-- Link style names are intentionally open: an unknown style keeps the
+-- caller's string for the oracle but renders with the default line. This
+-- keeps new bridge-side styles from breaking an older mod.
+local DEFAULT_LINK_STYLE = "default"
+local LINK_STYLES = {
+  [DEFAULT_LINK_STYLE] = { color = { r = 0.75, g = 0.75, b = 0.75, a = 0.85 }, width = 2 },
+  network = { color = { r = 0.25, g = 0.7, b = 1.0, a = 0.9 }, width = 2 },
+  service = { color = { r = 0.35, g = 1.0, b = 0.55, a = 0.9 }, width = 2 },
+  storage = { color = { r = 1.0, g = 0.75, b = 0.25, a = 0.9 }, width = 2 },
+  warning = { color = { r = 1.0, g = 0.6, b = 0.15, a = 0.95 }, width = 3 },
+  danger = {
+    color = { r = 1.0, g = 0.2, b = 0.2, a = 0.95 },
+    width = 3,
+    gap_length = 0.5,
+    dash_length = 0.5,
+  },
+}
+
+local PLAYER_BUILD_MESSAGE = "Kubetorio: player-built entities are removed; only recognized kt-* ghosts may be placed."
 
 -- helpers.table_to_json renders an empty Lua table as {}, so the oracle uses
 -- a small JSON writer with explicit array and null markers. That keeps empty
@@ -110,6 +136,9 @@ local function ensure_storage()
   storage.pending = storage.pending or {}
   storage.outbox = storage.outbox or {}
   storage.surfaces = storage.surfaces or {}
+  storage.links = storage.links or {}
+  storage.alerts = storage.alerts or {}
+  storage.registrations = storage.registrations or {}
   if storage.frozen == nil then
     storage.frozen = false
   end
@@ -229,6 +258,8 @@ local function storage_summary(context)
     pending = pending,
     outbox = #storage.outbox,
     surfaces = table_count(storage.surfaces),
+    links = table_count(storage.links[context] or {}),
+    alerts = table_count(storage.alerts[context] or {}),
     frozen = storage.frozen == true,
   }
 end
@@ -242,6 +273,8 @@ local function entity_dump(key, record)
   return {
     key = key,
     proto = record.proto or entity.name,
+    entity_name = entity.name,
+    unit_number = record.unit_number or entity.unit_number,
     position = { x = entity.position.x, y = entity.position.y },
     status = record.status or "",
     badges = json_array(record.badges),
@@ -341,6 +374,82 @@ local function string_array(raw, name)
   return result
 end
 
+local function non_empty_string(value, name)
+  if type(value) ~= "string" or value == "" then
+    error(name .. " must be a non-empty string")
+  end
+  return value
+end
+
+local function normalise_position(raw, name)
+  if type(raw) ~= "table" then
+    error(name .. " must be a position")
+  end
+  if not finite_number(raw.x) or not finite_number(raw.y) then
+    error(name .. ".x and " .. name .. ".y must be finite numbers")
+  end
+  return { x = raw.x, y = raw.y }
+end
+
+local function normalise_direction(raw)
+  if raw == nil then
+    return 0
+  end
+  if type(raw) ~= "number" or raw ~= math.floor(raw) or raw < 0 or raw > 15 then
+    error("dir must be an integer in 0..15")
+  end
+  return raw
+end
+
+local function normalise_tags(raw)
+  if raw == nil then
+    return {}
+  end
+  if type(raw) ~= "table" then
+    error("tags must be a map")
+  end
+  local tags = {}
+  for key, value in pairs(raw) do
+    if type(key) ~= "string" or type(value) ~= "string" then
+      error("tags must be a map of strings")
+    end
+    tags[key] = value
+  end
+  return tags
+end
+
+local function entity_prototype(name)
+  if type(name) ~= "string" or name == "" then
+    return nil
+  end
+  local ok, prototype = pcall(function()
+    return prototypes.entity[name]
+  end)
+  if ok then
+    return prototype
+  end
+  return nil
+end
+
+local function recognised_kt_proto(name)
+  return type(name) == "string"
+    and name:match("^kt%-") ~= nil
+    and entity_prototype(name) ~= nil
+end
+
+local function tracked_entity(ctx, key)
+  local entity_map = storage.entities[ctx]
+  local record = entity_map ~= nil and entity_map[key] or nil
+  if record == nil then
+    return nil, nil
+  end
+  local entity = record.entity
+  if entity == nil or not entity.valid then
+    return record, nil
+  end
+  return record, entity
+end
+
 -- Rect coordinates are top-left plus size. Tile bounds are inclusive;
 -- chunk bounds are the chunks those tiles occupy.
 local function tile_bounds(rect)
@@ -431,6 +540,22 @@ local function chart_rect(surface, rect)
     error("player force is missing")
   end
   force.chart(surface, { { x0, y0 }, { x1 + 1, y1 + 1 } })
+end
+
+-- Entities cannot be created on ungenerated chunks. Zones normally cover
+-- them already; this is only a fallback for fixtures that place an entity
+-- before (or outside) a zone.
+local function ensure_position_chunk(surface, position)
+  local chunk = {
+    x = math.floor(position.x / 32),
+    y = math.floor(position.y / 32),
+  }
+  if surface.is_chunk_generated(chunk) then
+    return
+  end
+  local rect = { x = chunk.x * 32, y = chunk.y * 32, w = 32, h = 32 }
+  generate_chunks(surface, rect)
+  chart_rect(surface, rect)
 end
 
 local function paint_rect(surface, rect, clear)
@@ -780,6 +905,10 @@ local function zone_dump(ctx, id, zone)
   }
 end
 
+local link_dump
+local alert_dump
+local expire_alerts
+
 local function build_dump(context, cursor_argument)
   if context == nil or context == "" then
     error("usage: /kt-dump <ctx> [cursor]")
@@ -793,27 +922,44 @@ local function build_dump(context, cursor_argument)
     cursor = tonumber(cursor_argument)
   end
 
+  expire_alerts()
+
   local entity_map = storage.entities[context] or {}
   local zone_map = storage.zones[context] or {}
+  local link_map = storage.links[context] or {}
+  local alert_map = storage.alerts[context] or {}
   local entity_keys = tracked_entity_keys(entity_map)
   local zone_keys = sorted_keys(zone_map)
-  local total = #entity_keys + #zone_keys
+  local link_keys = sorted_keys(link_map)
+  local alert_keys = sorted_keys(alert_map)
+  local entity_count = #entity_keys
+  local zone_count = #zone_keys
+  local link_count = #link_keys
+  local total = entity_count + zone_count + link_count + #alert_keys
 
   -- A stale cursor past the end is a valid empty page, not a server error.
   local last = math.min(cursor + DUMP_PAGE_SIZE, total)
   local entities = {}
   local zones = {}
+  local links = {}
+  local alerts = {}
 
   for index = cursor + 1, last do
-    if index <= #entity_keys then
+    if index <= entity_count then
       local key = entity_keys[index]
       local record = entity_dump(key, entity_map[key])
       if record ~= nil then
         entities[#entities + 1] = record
       end
-    else
-      local id = zone_keys[index - #entity_keys]
+    elseif index <= entity_count + zone_count then
+      local id = zone_keys[index - entity_count]
       zones[#zones + 1] = zone_dump(context, id, zone_map[id])
+    elseif index <= entity_count + zone_count + link_count then
+      local id = link_keys[index - entity_count - zone_count]
+      links[#links + 1] = link_dump(id, link_map[id])
+    else
+      local key = alert_keys[index - entity_count - zone_count - link_count]
+      alerts[#alerts + 1] = alert_dump(key, alert_map[key])
     end
   end
 
@@ -830,6 +976,8 @@ local function build_dump(context, cursor_argument)
     ctx_state = context_state_dump(context, storage.surfaces[context]),
     entities = json_array(entities),
     zones = json_array(zones),
+    links = json_array(links),
+    alerts = json_array(alerts),
     storage = storage_summary(context),
     cursor = cursor,
     next_cursor = next_cursor or JSON_NULL,
@@ -1013,11 +1161,550 @@ local function handle_zone_remove(op)
   return true
 end
 
+local function clear_unit_tracking(record)
+  if record == nil then
+    return
+  end
+  if record.unit_number ~= nil then
+    storage.by_unit[record.unit_number] = nil
+  end
+end
+
+local function detach_entity_record(ctx, key, record)
+  local entity_map = storage.entities[ctx]
+  if entity_map ~= nil and entity_map[key] == record then
+    entity_map[key] = nil
+  end
+  clear_unit_tracking(record)
+  if record.registration_number ~= nil then
+    storage.registrations[record.registration_number] = nil
+  end
+end
+
+local function register_tracked_entity(ctx, key, record)
+  local entity = record.entity
+  local registration, useful_id = script.register_on_object_destroyed(entity)
+  record.registration_number = registration
+  record.unit_number = entity.unit_number or useful_id
+  if record.unit_number ~= nil then
+    storage.by_unit[record.unit_number] = { ctx = ctx, key = key }
+  end
+  storage.registrations[registration] = { ctx = ctx, key = key }
+end
+
+-- Seed data or old saves may carry an entity without the registration and
+-- unit-number fields. Rehydrate both when such a record is next touched.
+local function ensure_entity_tracking(ctx, key, record)
+  local entity = record.entity
+  if entity == nil or not entity.valid then
+    return
+  end
+  if record.unit_number == nil then
+    record.unit_number = entity.unit_number
+  end
+  if record.unit_number ~= nil and storage.by_unit[record.unit_number] == nil then
+    storage.by_unit[record.unit_number] = { ctx = ctx, key = key }
+  end
+  if record.registration_number == nil then
+    local registration, useful_id = script.register_on_object_destroyed(entity)
+    record.registration_number = registration
+    if record.unit_number == nil then
+      record.unit_number = useful_id
+      if record.unit_number ~= nil then
+        storage.by_unit[record.unit_number] = { ctx = ctx, key = key }
+      end
+    end
+    storage.registrations[registration] = { ctx = ctx, key = key }
+  end
+end
+
+local function destroy_entity_record(ctx, key)
+  local entity_map = storage.entities[ctx]
+  if entity_map == nil then
+    return nil
+  end
+  local record = entity_map[key]
+  if record == nil then
+    return nil
+  end
+
+  detach_entity_record(ctx, key, record)
+  local entity = record.entity
+  local position = nil
+  if entity ~= nil and entity.valid then
+    position = { x = entity.position.x, y = entity.position.y }
+    if record.unit_number == nil then
+      record.unit_number = entity.unit_number
+      if record.unit_number ~= nil then
+        storage.by_unit[record.unit_number] = nil
+      end
+    end
+    entity.destroy()
+  end
+  return position
+end
+
+-- Alerts are keyed by the involved entity key, so a repeated alert replaces
+-- the same map marker instead of stacking duplicates.
+local function alert_colour(severity)
+  if severity == "critical" or severity == "danger" then
+    return { r = 1.0, g = 0.2, b = 0.2, a = 1 }
+  elseif severity == "warning" then
+    return { r = 1.0, g = 0.75, b = 0.2, a = 1 }
+  end
+  return { r = 0.45, g = 0.8, b = 1.0, a = 1 }
+end
+
+local function remove_alert_visual(ctx, key, alert)
+  destroy_render(alert.render_id)
+
+  local icon = { type = "virtual", name = "signal-exclamation-mark" }
+  local _, entity = tracked_entity(ctx, key)
+  for _, player in pairs(game.connected_players) do
+    pcall(function()
+      local filter = {
+        type = defines.alert_type.custom,
+        icon = icon,
+        message = alert.text,
+      }
+      if entity ~= nil then
+        filter.entity = entity
+      end
+      player.remove_alert(filter)
+    end)
+  end
+end
+
+local function clear_alert(ctx, key)
+  local alert_map = storage.alerts[ctx]
+  if alert_map == nil then
+    return
+  end
+  local alert = alert_map[key]
+  if alert == nil then
+    return
+  end
+  alert_map[key] = nil
+  remove_alert_visual(ctx, key, alert)
+end
+
+local function clear_alerts_for_entity(ctx, key)
+  clear_alert(ctx, key)
+end
+
+expire_alerts = function()
+  local now = game.tick
+  for ctx, alert_map in pairs(storage.alerts) do
+    for key, alert in pairs(alert_map) do
+      if alert.expires_tick ~= nil and alert.expires_tick <= now then
+        clear_alert(ctx, key)
+      end
+    end
+  end
+end
+
+local function link_style(style)
+  return LINK_STYLES[style] or LINK_STYLES[DEFAULT_LINK_STYLE]
+end
+
+local function update_link_render(surface, link, from_entity, to_entity)
+  local style = link_style(link.style)
+  local object = render_object(link.render_id)
+  if object ~= nil then
+    object.from = from_entity
+    object.to = to_entity
+    object.color = style.color
+    object.width = style.width
+    object.gap_length = style.gap_length or 0
+    object.dash_length = style.dash_length or 0
+    return object.id
+  end
+
+  object = rendering.draw_line({
+    surface = surface,
+    from = from_entity,
+    to = to_entity,
+    color = style.color,
+    width = style.width,
+    gap_length = style.gap_length or 0,
+    dash_length = style.dash_length or 0,
+  })
+  return object.id
+end
+
+local function handle_ent_upsert(op)
+  local ctx = require_ctx(op)
+  local key = non_empty_string(op.key, "key")
+  local proto = non_empty_string(op.proto, "proto")
+  if not recognised_kt_proto(proto) then
+    error("unknown kt-* prototype " .. proto)
+  end
+  local position = normalise_position(op.pos, "pos")
+  local direction = normalise_direction(op.dir)
+  local label = string_field(op.label, "", "label")
+  local status = string_field(op.status, "", "status")
+  local badges = string_array(op.badges, "badges")
+  local tags = normalise_tags(op.tags)
+
+  local surface = ensure_surface(ctx, nil)
+  ensure_position_chunk(surface, position)
+
+  local entity_map = storage.entities[ctx]
+  if entity_map == nil then
+    entity_map = {}
+    storage.entities[ctx] = entity_map
+  end
+
+  local record = entity_map[key]
+  local entity = record ~= nil and record.entity or nil
+  local generation = storage.generation[ctx] or 0
+
+  if record ~= nil and entity ~= nil and entity.valid and record.proto == proto then
+    ensure_entity_tracking(ctx, key, record)
+    if entity.supports_direction then
+      entity.direction = direction
+    end
+    local current = entity.position
+    if current.x ~= position.x or current.y ~= position.y then
+      if not entity.teleport(position) then
+        error("could not move " .. key)
+      end
+    end
+    record.label = label
+    record.status = status
+    record.badges = badges
+    record.tags = tags
+    record.dir = direction
+    record.gen = generation
+  else
+    if record ~= nil then
+      destroy_entity_record(ctx, key)
+    end
+
+    entity = surface.create_entity({
+      name = proto,
+      position = position,
+      direction = direction,
+      force = "player",
+      snap_to_grid = false,
+      raise_built = false,
+      create_build_effect_smoke = false,
+    })
+    if entity == nil then
+      error("could not create " .. proto .. " for " .. key)
+    end
+
+    record = {
+      entity = entity,
+      proto = proto,
+      label = label,
+      status = status,
+      badges = badges,
+      tags = tags,
+      dir = direction,
+      gen = generation,
+    }
+    entity_map[key] = record
+    register_tracked_entity(ctx, key, record)
+  end
+  return true
+end
+
+local function handle_ent_status(op)
+  local ctx = require_ctx(op)
+  local key = non_empty_string(op.key, "key")
+  local status = string_field(op.status, "", "status")
+  local badges = string_array(op.badges, "badges")
+
+  local entity_map = storage.entities[ctx]
+  local record = entity_map ~= nil and entity_map[key] or nil
+  if record == nil then
+    error("ent.status for untracked entity " .. key)
+  end
+  ensure_entity_tracking(ctx, key, record)
+  record.status = status
+  record.badges = badges
+  record.gen = storage.generation[ctx] or 0
+  return true
+end
+
+local function handle_ent_remove(op)
+  local ctx = require_ctx(op)
+  local key = non_empty_string(op.key, "key")
+  local effect = string_field(op.effect, "", "effect")
+
+  local entity_map = storage.entities[ctx]
+  if entity_map ~= nil and entity_map[key] ~= nil then
+    clear_alerts_for_entity(ctx, key)
+  end
+  local position = destroy_entity_record(ctx, key)
+  clear_alerts_for_entity(ctx, key)
+  if position == nil or effect == "" or effect == "none" then
+    return true
+  end
+
+  -- The effect is cosmetic: a bad name must not turn a successful removal
+  -- into a failed op. Valid explosion/smoke-style prototypes are created at
+  -- the old entity position.
+  local surface = game.surfaces["kt:" .. ctx]
+  if surface ~= nil and entity_prototype(effect) ~= nil then
+    pcall(function()
+      surface.create_entity({
+        name = effect,
+        position = position,
+        force = "player",
+      })
+    end)
+  end
+  return true
+end
+
+local function handle_link_upsert(op)
+  local ctx = require_ctx(op)
+  local id = non_empty_string(op.id, "id")
+  local from = non_empty_string(op.from, "from")
+  local to = non_empty_string(op.to, "to")
+  local style = string_field(op.style, DEFAULT_LINK_STYLE, "style")
+  if style == "" then
+    style = DEFAULT_LINK_STYLE
+  end
+
+  local _, from_entity = tracked_entity(ctx, from)
+  local _, to_entity = tracked_entity(ctx, to)
+  if from_entity == nil then
+    error("link.upsert source is not tracked: " .. from)
+  end
+  if to_entity == nil then
+    error("link.upsert target is not tracked: " .. to)
+  end
+
+  local surface = ensure_surface(ctx, nil)
+  local link_map = storage.links[ctx]
+  if link_map == nil then
+    link_map = {}
+    storage.links[ctx] = link_map
+  end
+
+  local link = link_map[id]
+  if link == nil then
+    link = { ctx = ctx, id = id }
+    link_map[id] = link
+  end
+  link.from = from
+  link.to = to
+  link.style = style
+  link.from_position = { x = from_entity.position.x, y = from_entity.position.y }
+  link.to_position = { x = to_entity.position.x, y = to_entity.position.y }
+  link.render_id = update_link_render(surface, link, from_entity, to_entity)
+  return true
+end
+
+local function handle_link_remove(op)
+  local ctx = require_ctx(op)
+  local id = non_empty_string(op.id, "id")
+  local link_map = storage.links[ctx]
+  if link_map == nil then
+    return true
+  end
+  local link = link_map[id]
+  if link == nil then
+    return true
+  end
+  link_map[id] = nil
+  destroy_render(link.render_id)
+  return true
+end
+
+alert_dump = function(key, alert)
+  local _, entity = tracked_entity(alert.ctx, key)
+  local position = alert.position
+  if entity ~= nil then
+    position = { x = entity.position.x, y = entity.position.y }
+  end
+  return {
+    id = key,
+    key = key,
+    severity = alert.severity,
+    text = alert.text,
+    ttl = alert.ttl,
+    created_tick = alert.created_tick,
+    expires_tick = alert.expires_tick,
+    position = position or JSON_NULL,
+  }
+end
+
+link_dump = function(id, link)
+  local object = render_object(link.render_id)
+  local _, from_entity = tracked_entity(link.ctx, link.from)
+  local _, to_entity = tracked_entity(link.ctx, link.to)
+  local from_position = link.from_position
+  local to_position = link.to_position
+  if from_entity ~= nil then
+    from_position = { x = from_entity.position.x, y = from_entity.position.y }
+  end
+  if to_entity ~= nil then
+    to_position = { x = to_entity.position.x, y = to_entity.position.y }
+  end
+  return {
+    id = id,
+    key = id,
+    from = link.from,
+    to = link.to,
+    style = link.style,
+    render_id = link.render_id or JSON_NULL,
+    valid = object ~= nil,
+    from_position = from_position or JSON_NULL,
+    to_position = to_position or JSON_NULL,
+  }
+end
+
+local function handle_alert(op)
+  local ctx = require_ctx(op)
+  local key = non_empty_string(op.key, "key")
+  local severity = string_field(op.severity, "info", "severity")
+  local text = non_empty_string(op.text, "text")
+  if type(op.ttl) ~= "number" or op.ttl ~= math.floor(op.ttl) or op.ttl < 0 then
+    error("alert ttl must be a non-negative integer")
+  end
+  local ttl = op.ttl
+
+  local _, entity = tracked_entity(ctx, key)
+  if entity == nil then
+    error("alert for untracked entity " .. key)
+  end
+
+  local alert_map = storage.alerts[ctx]
+  if alert_map == nil then
+    alert_map = {}
+    storage.alerts[ctx] = alert_map
+  end
+
+  local existing = alert_map[key]
+  if existing ~= nil
+    and existing.severity == severity
+    and existing.text == text
+    and existing.ttl == ttl
+    and existing.expires_tick ~= nil
+    and existing.expires_tick > game.tick
+    and render_object(existing.render_id) ~= nil
+  then
+    return true
+  end
+
+  clear_alert(ctx, key)
+  if ttl == 0 then
+    return true
+  end
+
+  ensure_surface(ctx, nil)
+  local now = game.tick
+  local expires_tick = now + ttl * TICKS_PER_SECOND
+  local alert = {
+    ctx = ctx,
+    key = key,
+    severity = severity,
+    text = text,
+    ttl = ttl,
+    created_tick = now,
+    expires_tick = expires_tick,
+    position = { x = entity.position.x, y = entity.position.y },
+  }
+  alert_map[key] = alert
+
+  local object = rendering.draw_text({
+    text = text,
+    surface = entity.surface,
+    target = entity,
+    color = alert_colour(severity),
+    scale = 0.9,
+    alignment = "center",
+    time_to_live = ttl * TICKS_PER_SECOND,
+  })
+  alert.render_id = object.id
+
+  for _, player in pairs(game.connected_players) do
+    pcall(function()
+      player.add_custom_alert(
+        entity,
+        { type = "virtual", name = "signal-exclamation-mark" },
+        text,
+        true
+      )
+    end)
+  end
+  return true
+end
+
+local function process_player_build(entity, player)
+  if entity ~= nil and entity.valid
+    and entity.name == "entity-ghost"
+    and recognised_kt_proto(entity.ghost_name)
+  then
+    return true, nil
+  end
+
+  if entity ~= nil and entity.valid then
+    entity.destroy()
+  end
+  if player ~= nil then
+    player.print(PLAYER_BUILD_MESSAGE)
+  end
+  return false, PLAYER_BUILD_MESSAGE
+end
+
+local function handle_player_built(event)
+  process_player_build(event.entity, game.get_player(event.player_index))
+end
+
+local function handle_object_destroyed(event)
+  ensure_storage()
+  local registration = storage.registrations[event.registration_number]
+  if registration ~= nil then
+    storage.registrations[event.registration_number] = nil
+  end
+
+  local ref = registration or storage.by_unit[event.useful_id]
+  if ref == nil then
+    return
+  end
+
+  local entity_map = storage.entities[ref.ctx]
+  local record = entity_map ~= nil and entity_map[ref.key] or nil
+  if record == nil then
+    return
+  end
+  if record.registration_number ~= event.registration_number
+    and record.unit_number ~= event.useful_id
+  then
+    return
+  end
+
+  entity_map[ref.key] = nil
+  clear_unit_tracking(record)
+  if event.useful_id ~= nil then
+    storage.by_unit[event.useful_id] = nil
+  end
+  if record.registration_number ~= nil then
+    storage.registrations[record.registration_number] = nil
+  end
+  clear_alerts_for_entity(ref.ctx, ref.key)
+end
+
+script.on_event(defines.events.on_built_entity, handle_player_built)
+script.on_event(defines.events.on_object_destroyed, handle_object_destroyed)
+script.on_nth_tick(ALERT_CLEANUP_INTERVAL, expire_alerts)
+
 local op_handlers = {
   ["surface.ensure"] = handle_surface_ensure,
   ["ctx.state"] = handle_ctx_state,
   ["zone.upsert"] = handle_zone_upsert,
   ["zone.remove"] = handle_zone_remove,
+  ["ent.upsert"] = handle_ent_upsert,
+  ["ent.status"] = handle_ent_status,
+  ["ent.remove"] = handle_ent_remove,
+  ["link.upsert"] = handle_link_upsert,
+  ["link.remove"] = handle_link_remove,
+  ["alert"] = handle_alert,
 }
 
 local function apply_op(op)
