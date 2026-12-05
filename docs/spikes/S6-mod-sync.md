@@ -38,19 +38,18 @@ For Kubetorio this means private development is fine: copy
 Public portal distribution (decision 0002) remains the way to remove that
 manual step for other players.
 
-## Version caveat
+## Version caveat (closed by KUB-138)
 
-The project pin is **2.0.77**. As in S2 and S9, this run used the installed
-Steam client, 2.1.25, because Steam had auto-updated it and the 2.0.77 beta
-could not be selected non-interactively (the Steam opt-in UI needs
-accessibility automation). Client and server versions must match, so the
-loopback server was the same 2.1.25 binary started with `--start-server`; a
-2.1.25 client cannot join the pinned 2.0.77 server.
+The project pin at the time of this run was **2.0.x**. As in S2 and S9, this
+run used the installed Steam client, 2.1.25, because Steam had auto-updated it
+and the 2.0.x beta could not be selected non-interactively (the Steam opt-in
+UI needs accessibility automation). Client and server versions must match, so
+the loopback server was the same 2.1.25 binary started with `--start-server`;
+a 2.1.25 client cannot join a 2.0.x server.
 
-Mod sync is engine-level version/mod negotiation, not a 2.1-only feature, but
-the exact dialog text and restart behaviour should be re-confirmed on 2.0.77
-when a 2.0.77 client is available. The product pin and the mod's
-`factorio_version` stay at 2.0.
+Mod sync is engine-level version/mod negotiation, not a 2.1-only feature.
+KUB-138 moved the product pin and the mod's `factorio_version` to 2.1, so the
+run is now on the pin and the old re-run caveat is closed.
 
 ## Method and evidence
 
@@ -224,5 +223,6 @@ For a throwaway client mod folder, the spike script uses
   and an exact-version handoff for every update. Decision 0002's public
   portal target remains the lower-friction option; S6 supplies the private
   development procedure either way.
-- Re-run the GUI phase on the pinned 2.0.77 client when one is available; the
-  headless `--sync-mods` checks can run on either version.
+- The GUI phase ran on 2.1.25, which is now the pinned version; the old
+  re-run-on-2.0.x caveat is closed by KUB-138. The headless `--sync-mods`
+  checks can run on either version.

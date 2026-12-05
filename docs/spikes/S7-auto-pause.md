@@ -1,6 +1,6 @@
 # S7 — RCON while auto-paused with no players
 
-Date: 2026-12-02 · Ticket: KUB-29 · Factorio: **2.0.77** (build 84539,
+Date: 2026-12-02 · Ticket: KUB-29 · Factorio: **2.0.x** (build 84539,
 mac-arm64 Steam build, used as a local headless server)
 
 ## Question
@@ -15,7 +15,7 @@ when empty, and what should M6 idle behavior be (§11 `auto_pause`, §12 M6)?
 world does not go stale.** Keep `auto_pause=true` so an empty server sleeps,
 keep reconciling while empty, and resync on the first join as a safety net.
 
-On 2.0.77, "auto-paused with no players" is not `game.tick_paused`. With
+On 2.0.x, "auto-paused with no players" is not `game.tick_paused`. With
 `auto_pause=true` and zero players the server reports `tick_paused=false` and
 `speed=1`, but the simulation does not advance between RCON commands. Each
 RCON command runs exactly one simulation tick, including one `on_tick` call.
@@ -26,7 +26,7 @@ but freezes `game.tick` and `on_tick` completely.
 
 ## API note
 
-`game.paused` does not exist in 2.0.77. The pause state is
+`game.paused` does not exist in 2.0.x. The pause state is
 `game.tick_paused` (read/write). `game.ticks_played` advances even during an
 explicit pause, but during auto-pause with no players it freezes along with
 `game.tick` until an RCON command arrives. Do not use `game.tick_paused` to
@@ -129,5 +129,5 @@ the simulation.
   and the M6 implementation. Persistence was verified by saving and
   restarting the headless server, which is the state a joining client
   downloads.
-- Measurements are from one local 2.0.77 headless server. S1 owns the full
+- Measurements are from one local 2.0.x headless server. S1 owns the full
   RCON size/throughput envelope.

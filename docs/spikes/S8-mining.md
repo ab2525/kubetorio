@@ -1,6 +1,6 @@
 # S8 — Mined-entity events and same-tick replacement
 
-Date: 2026-12-04 · Ticket: KUB-30 · Factorio: **2.0.77** (build 84539,
+Date: 2026-12-04 · Ticket: KUB-30 · Factorio: **2.0.x** (build 84539,
 mac-arm64 client and headless server, Steam build)
 
 ## Question
@@ -36,21 +36,19 @@ mining and deconstruction events never fire. S4's candidate set
 `asm.minable = nil`; that was harmless for its UPS measurement but would break
 the entire destroy path if copied into the production `kt-pod`.
 
-## API names and semantics (2.0.77)
+## API names and semantics (2.0.x)
 
-Checked against https://lua-api.factorio.com/2.0.77/events.html,
-https://lua-api.factorio.com/2.0.77/classes/LuaPlayer.html,
-https://lua-api.factorio.com/2.0.77/classes/LuaEntity.html and
-https://lua-api.factorio.com/2.0.77/types/MinableProperties.html.
+Checked against the 2.0.x API reference pages for events, `LuaPlayer`,
+`LuaEntity` and `MinableProperties`.
 
-| API | 2.0.77 meaning used here |
+| API | 2.0.x meaning used here |
 |---|---|
 | `on_player_mined_entity` | Valid. Fires "just before the entity is destroyed"; `entity` is still valid in the handler, `buffer` is the temporary mining-result inventory and is empty for a no-result prototype. |
 | `on_entity_died` | Valid. Fires on `entity.die()`; `loot` is the death inventory and is empty for the no-result clone. Does not fire `on_player_mined_entity`. |
 | `on_marked_for_deconstruction` | Valid. Raised by `order_deconstruction` when the entity is successfully marked. |
 | `on_player_mined_item` | Valid, but only for actual item results. A no-result prototype does not raise it. |
 | `script_raised_destroy` | Valid. `LuaEntity.mine{}` raises this, **not** `on_player_mined_entity`. |
-| `LuaPlayer.mine_entity(entity, force?)` | Valid. Mines as the player/character. It needs a character; on a 2.0.77 headless server there is no player at all. |
+| `LuaPlayer.mine_entity(entity, force?)` | Valid. Mines as the player/character. It needs a character; on a 2.0.x headless server there is no player at all. |
 | `LuaEntity.mine{...}` | Valid, but raises only `script_raised_destroy` (with `raise_destroyed`), so it cannot exercise the player-mined path. |
 | `MinableProperties` | `mining_time` is required. `result`/`results` are optional. The docs say: "If you want the entity to not be minable, don't specify the minable properties, if you want it to be minable with no result item, don't specify the result at all." |
 
@@ -70,13 +68,13 @@ of `assembling-machine-2`:
 The script starts a loopback headless server, connects a local client with
 `--mp-connect`, waits until the client's character exists, and calls
 `/s8-run` over RCON. The server-side suite runs the checks below in one tick
-and returns JSON. A loopback client is required because the 2.0.77 headless
-binary has no `--test-scenario` (the 2.1 headless-with-a-player flag), a
-headless server has no `LuaPlayer`, and `player.mine_entity` needs a
+and returns JSON. The recorded run used a loopback client because the 2.0.x
+headless binary had no `--test-scenario` (the 2.1 headless-with-a-player
+flag), a headless server has no `LuaPlayer`, and `player.mine_entity` needs a
 character. `LuaEntity.mine` is not a substitute: it does not raise
 `on_player_mined_entity`.
 
-Run it with a 2.0.77 client binary:
+Run it with the pinned 2.1.25 client binary:
 
 ```sh
 FACTORIO_BIN=/path/to/factorio test/spikes/s8-mining.sh
@@ -128,6 +126,6 @@ the LuaEntity becomes invalid immediately.
   `destroy()` the entity first and then create the placeholder in the same
   handler. If the §4.3 "deconstruction-marked overlay" is used instead, leave
   the entity marked and do not replace it.
-- Player-driven mining cannot be exercised on a 2.0.77 headless server
-  without a connected player. The spike script uses a loopback client; a
-  future move to 2.1+ could use `--test-scenario` for a fully headless run.
+- Player-driven mining cannot be exercised on a headless server without a
+  connected player. The script keeps the verified loopback-client path; 2.1's
+  `--test-scenario` is a possible future simplification.

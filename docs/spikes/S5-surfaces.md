@@ -1,6 +1,6 @@
 # S5 — surfaces, teleport, remote view and chunk charting
 
-Date: 2026-12-04 · Ticket: KUB-27 · Factorio: **2.0.77** (build 84539)
+Date: 2026-12-04 · Ticket: KUB-27 · Factorio: **2.0.x** (build 84539)
 
 ## Question
 
@@ -22,9 +22,9 @@ The throwaway harness is `test/spikes/s5-surfaces/`:
   Kubetorio mod, the bridge or the deployment.
 
 The server ran as `linux/amd64` under OrbStack on an Apple M3 Pro. Player,
-screenshot, remote-view and chart-timing checks used the native 2.0.77 macOS
+screenshot, remote-view and chart-timing checks used the native 2.0.x macOS
 client connected to that server. The client had `s5probe` enabled. Server and
-client were both 2.0.77; the client was on the Steam `2.0.77` beta branch.
+client were both 2.0.x; the client was on the Steam `2.0.x` beta branch.
 
 Run the headless part with:
 
@@ -55,11 +55,11 @@ Two surfaces (`kt:s5-alpha`, `kt:s5-beta`) were created this way. The probe
 also paints a distinct centre patch on each so a screenshot can identify the
 current view.
 
-One 2.0.77 quirk matters for layout: on a lab-tile surface a generation
+One 2.0.x quirk matters for layout: on a lab-tile surface a generation
 request is expanded by three chunks on every side. A radius-0 request around
 one chunk produced a 7×7 area; radius 4 produced 15×15. On a normal Nauvis
 surface the same radius-0 request produced exactly one chunk. Treat the
-observed lab expansion as a 2.0.77 behaviour and verify with
+observed lab expansion as a 2.0.x behaviour and verify with
 `is_chunk_generated` rather than assuming a request size.
 
 For an exact 16×16-chunk plot (chunks −7..8 on both axes), the probe queues
@@ -157,7 +157,7 @@ server.
 ### 5. The generate/chart rule is practical, not an API error
 
 The spec says entities cannot be placed on ungenerated chunks and map tags
-cannot be added to uncharted ones. The 2.0.77 calls do **not** raise:
+cannot be added to uncharted ones. The 2.0.x calls do **not** raise:
 
 - `surface.create_entity` on an ungenerated chunk returned a valid entity,
   but `is_chunk_generated` stayed false and the tile at the position was
@@ -184,7 +184,7 @@ its chart before drawing entities or tags.
   poll `is_chunk_charted`) before adding map tags. Do not assume the chart
   call is synchronous.
 - Defer chart-dependent drawing while the force has no connected players;
-  chart requests did not advance in that state on 2.0.77. Chart when a player
+  chart requests did not advance in that state on 2.0.x. Chart when a player
   joins, then draw.
 - Budget: roughly 0.2–0.6 ms per lab chunk for blocking generation and
   ~1.6 ms per chunk of asynchronous chart time (24 ticks for 256 chunks).

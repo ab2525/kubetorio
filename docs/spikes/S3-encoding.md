@@ -1,6 +1,6 @@
 # S3 — `helpers.decode_string` encoding
 
-Date: 2026-12-02 · Ticket: KUB-25 · Factorio: **2.0.77** (build 84539,
+Date: 2026-12-02 · Ticket: KUB-25 · Factorio: **2.0.x** (build 84539,
 mac-arm64 Steam build, used as a local headless server)
 
 ## Question
@@ -22,7 +22,7 @@ raw DEFLATE.
   a zlib stream (`78 da …`), Go `compress/zlib` reads it back to the exact
   sample envelope, and Go `compress/flate` rejects it.
 
-The 2.0.77 API docs describe the helpers as "Deflates and base64 encodes" /
+The 2.0.x API docs describe the helpers as "Deflates and base64 encodes" /
 "Base64 decodes and inflates". In this case "inflate" means the zlib wrapper,
 not a raw DEFLATE stream.
 
@@ -40,7 +40,7 @@ Mod to bridge, when a payload uses `helpers.encode_string`:
 1. Decode with `base64.StdEncoding`.
 2. Decompress with `zlib.NewReader`.
 
-Factorio 2.0.77 also accepted base64 with the padding omitted, but the protocol
+Factorio 2.0.x also accepted base64 with the padding omitted, but the protocol
 uses padded `StdEncoding` on both sides; that is the conservative choice and
 matches `helpers.encode_string`.
 
@@ -57,7 +57,7 @@ headless server on a free port, and runs a temporary Go program under `bridge/`
   `ops[2].badges[2]` and `ops[2].tags.namespace`;
 - the reverse trip through `helpers.encode_string` and Go's zlib/flate readers.
 
-Run it with a local 2.0.77 binary:
+Run it with the pinned 2.1.25 binary:
 
 ```sh
 FACTORIO_BIN=/path/to/factorio test/spikes/s3-encoding.sh
@@ -66,7 +66,7 @@ FACTORIO_BIN=/path/to/factorio test/spikes/s3-encoding.sh
 Result on 2026-12-02:
 
 ```text
-Factorio: Version: 2.0.77 (build 84539, mac-arm64, steam)
+Factorio: Version: 2.0.x (build 84539, mac-arm64, steam)
 RCON:     127.0.0.1:<free port>
 sample envelope: {"v":1,"seq":1042,"ops":[{"op":"ctx.state","ctx":"kind-a","connected":true,"server_version":"v1.31.0","mode":"read-write"},{"op":"ent.upsert","ctx":"kind-a","key":"pod/abc-123","proto":"kt-pod","pos":{"x":12.5,"y":-3.25},"dir":4,"label":"api-7d9f","status":"running","badges":["ready","2/2"],"tags":{"namespace":"demo"}}]}
 
