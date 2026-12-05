@@ -90,7 +90,7 @@ mkdir -p "$TMP/mods/s2probe" "$TMP/server-write" "$TMP/client-write"
 cp "$DIR/mod/s2probe/info.json" "$DIR/mod/s2probe/control.lua" "$TMP/mods/s2probe/"
 
 # The probe mod must declare the running major.minor (2.1.25 rejects a mod
-# that says 2.0). The repo copy stays on the pinned 2.0 declaration; the
+# that says 2.0). The repo copy stays on the pinned 2.1 declaration; the
 # throwaway copy is patched per run. Server and client share this one mod
 # directory: 2.1 refuses to join when script checksums differ.
 VERSION_MM="$(printf '%s' "$VERSION" | sed -E 's/.*Version: ([0-9]+\.[0-9]+).*/\1/')"

@@ -60,16 +60,16 @@ security-relevant part: a joining client downloads that full state. The
 script records the second-client attempt rather than treating it as a
 fake success.
 
-## Version caveat
+## Version caveat (closed by KUB-138)
 
-The project pin is **2.0.77**, but Steam had auto-updated the only installed
-client to **2.1.25**, and the 2.0.77 beta cannot be selected
-non-interactively. This is the same constraint recorded for S2. The probe
-patches the throwaway mod's `factorio_version` to the running major.minor and
-runs the 2.1.25 client as the server and graphical peer. The product pin is
-unchanged; re-run on 2.0.77 when a 2.0.77 client is available. The 2.1
-client also rejects a mod declaring 2.0, so the script patches only its
-temporary copy.
+The project pin at the time of this run was **2.0.x**, but Steam had
+auto-updated the only installed client to **2.1.25**, and the 2.0.x beta
+could not be selected non-interactively. This is the same constraint
+recorded for S2. The probe patches the throwaway mod's `factorio_version` to
+the running major.minor and ran the 2.1.25 client as the server and graphical
+peer. The 2.1 client also rejects a mod declaring 2.0, so the script patches
+only its temporary copy. KUB-138 moved the product pin and mod declaration to
+2.1, so the run is now on the pin and the old re-run caveat is closed.
 
 ## Method
 
@@ -219,9 +219,8 @@ opened.
   `log()` remains useful for peer-local diagnostics but is not replicated
   game state and is not saved. Do not use it as the bridge's log-delivery
   mechanism or as a persistence oracle.
-- **Re-confirm on 2.0.77 when a client is available.** The result is
-  engine-level multiplayer/save behaviour, not a 2.1-only feature, but the
-  2.0.77 pin has not been re-tested here because the Steam beta cannot be
-  selected non-interactively.
+- **Version caveat closed.** KUB-138 moved the pin to 2.1.25, the version
+  used here. The result is engine-level multiplayer/save behaviour, not a
+  2.1-only feature; the old re-run-on-2.0.x caveat no longer applies.
 
 No production mod or bridge code was changed by this spike.

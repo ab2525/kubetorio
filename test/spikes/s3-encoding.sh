@@ -3,7 +3,7 @@
 # compress/zlib and compress/flate, then round-trip a sample envelope through
 # helpers.json_to_table.
 #
-# Requires Go and a Factorio 2.0.77 binary. Set FACTORIO_BIN if it is not in a
+# Requires Go and a Factorio 2.1.25 binary. Set FACTORIO_BIN if it is not in a
 # standard location. The script creates a temporary mod, save and user-data
 # directory, starts a loopback-only headless server, runs the probe, and
 # removes everything it created. It does not touch the bridge's production
@@ -37,7 +37,7 @@ if [[ -z "${FACTORIO_BIN:-}" ]] && command -v factorio >/dev/null 2>&1; then
   FACTORIO_BIN="$(command -v factorio)"
 fi
 if [[ -z "${FACTORIO_BIN:-}" || ! -x "$FACTORIO_BIN" ]]; then
-  echo "Set FACTORIO_BIN to a Factorio 2.0.77 binary." >&2
+  echo "Set FACTORIO_BIN to a Factorio 2.1.25 binary." >&2
   exit 1
 fi
 
@@ -67,8 +67,8 @@ cat > "$TMP/mods/s3probe/info.json" <<'EOF'
   "version": "0.0.1",
   "title": "S3 encoding probe",
   "author": "kubetorio",
-  "factorio_version": "2.0",
-  "dependencies": ["base >= 2.0"]
+  "factorio_version": "2.1",
+  "dependencies": ["base >= 2.1"]
 }
 EOF
 

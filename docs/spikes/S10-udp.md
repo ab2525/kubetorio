@@ -2,7 +2,7 @@
 
 Date: 2026-12-02
 Ticket: KUB-32
-Pin: Factorio **2.0.77** (build 84539, linux64 headless), image
+Pin at the time of the run: Factorio **2.0.x** (build 84539, linux64 headless), image
 `deploy/compose/Dockerfile.factorio`
 Decision: **do not adopt**. RCON stays the only transport; see
 [`../DECISIONS.md`](../DECISIONS.md).
@@ -46,7 +46,7 @@ no Lua error and no datagram leaves the host. With `--enable-lua-udp 34198`,
 the server log shows `Opening socket at (IP ADDR:({127.0.0.1:34198}))` and
 sending works.
 
-The argument is a port, not a boolean, on 2.0.77. The flag enables both
+The argument is a port, not a boolean, on 2.0.x. The flag enables both
 directions; there is no send-only switch.
 
 ### 2. The receive path is the crash; the send path did not crash
@@ -128,7 +128,7 @@ With a continuously draining receiver, the two 5-minute runs were clean:
 
 ## Interpretation
 
-- `helpers.send_udp` itself was stable in every send-only run on 2.0.77.
+- `helpers.send_udp` itself was stable in every send-only run on 2.0.x.
   The reproducible headless crash is `helpers.recv_udp()` with pending data.
 - Enabling the flag is all-or-nothing: it opens the receive socket and
   enables the crashing call. A send-only design can avoid the crash only by

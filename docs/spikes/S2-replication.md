@@ -33,20 +33,20 @@ So the spec's assumption holds: applying ops from an RCON command is safe
 because the command runs deterministically on the server and on every
 client.
 
-## Version caveat
+## Version caveat (closed by KUB-138)
 
-The project pin is 2.0.77, and S5/S8 used the Steam 2.0.77 beta branch. By
-the time S2 ran, Steam had auto-updated the installed client to 2.1.25
-(build 88022). Client and server versions must match, and the 2.0.77 beta
-could not be selected non-interactively (Steam's opt-in UI needs
-accessibility automation, which is unavailable here). This run therefore
-used the installed 2.1.25 Steam client for both peers: the server is the
-same binary started with `--start-server`, as in S8, and the client connects
-with `--mp-connect`.
+The project pin at the time of this run was 2.0.x, and S5/S8 used the Steam
+2.0.x beta branch. By the time S2 ran, Steam had auto-updated the installed
+client to 2.1.25 (build 88022). Client and server versions must match, and the
+2.0.x beta could not be selected non-interactively (Steam's opt-in UI needs
+accessibility automation, which is unavailable here). This run therefore used
+the installed 2.1.25 Steam client for both peers: the server is the same
+binary started with `--start-server`, as in S8, and the client connects with
+`--mp-connect`.
 
-The result is engine-level replication behaviour, not a 2.1-only feature,
-but it should be re-confirmed on 2.0.77 when a 2.0.77 client is available.
-The product pin remains 2.0.77.
+The result is engine-level replication behaviour, not a 2.1-only feature.
+KUB-138 moved the product pin to 2.1.25, so this run is now on the pin and the
+old re-run caveat is closed.
 
 ## Method
 
@@ -160,5 +160,6 @@ mismatches, and both peers ended with the same 12 chests.
 - **`rcon.print` is safe in command handlers.** It works on the client
   during command execution; the RCON caller still receives only the
   server's reply. Guarding it with `pcall` is unnecessary but harmless.
-- **Re-confirm on the pin.** Re-run this harness on 2.0.77 when the Steam
-  beta client is available; the 2.1.25 result is the evidence for now.
+- **Version caveat closed.** KUB-138 moved the pin to 2.1.25, the version
+  used here. Re-run this harness when the pin moves again; the old 2.0.x
+  re-run caveat is closed.

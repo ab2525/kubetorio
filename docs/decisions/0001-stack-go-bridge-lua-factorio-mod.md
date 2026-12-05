@@ -5,6 +5,9 @@ date: 2026-12-02
 areas: [language, framework, build, testing, repository layout, transport]
 ---
 
+> **Version pin superseded by [0008](0008-factorio-2-1-headless-pin.md) on
+> 2026-12-05.** The rest of this decision remains accepted.
+
 # Stack: Go bridge + Lua Factorio mod on pinned Factorio 2.0.x headless
 
 ## Context

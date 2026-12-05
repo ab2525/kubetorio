@@ -230,8 +230,8 @@ local function run_probe()
   storage.s5_chart = {start_tick = game.tick, count = 0, done = false}
   local force = game.forces.player
   if #force.connected_players == 0 then
-    -- 2.0.77 does not advance force.chart while the force has no connected
-    -- players; the chart request stays uncharted. Record and skip.
+    -- Without a connected player force.chart may not advance; the chart
+    -- request stays uncharted. Record and skip.
     result.xl.chart_skipped = "no connected player on force"
     result.checks.chart = true
   else

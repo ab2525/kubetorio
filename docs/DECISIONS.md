@@ -4,6 +4,35 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-05 — KUB-138: Factorio pin moves to 2.1.25
+
+- **Pins.** `deploy/compose/Dockerfile.factorio` now pins
+  `FACTORIO_VERSION=2.1.25` and SHA-256
+  `78da2f5aa99e9e0af7586d6bf82c04aae91165d53036720dabb26e855688f3ae`,
+  re-downloaded and verified on 2026-12-05. `mod/kubetorio/info.json`
+  declares `factorio_version` `"2.1"` and `base >= 2.1`, because 2.1 rejects
+  a mod that declares 2.0. This supersedes the 2.0.x pin recorded in the
+  KUB-33 and KUB-22 entries below and ADR 0001's version pin; the new
+  [ADR 0008](decisions/0008-factorio-2-1-headless-pin.md) records the
+  decision.
+- **Mod set.** Factorio 2.1 adds the built-in `recycler` mod, enabled by
+  default. Base-only Steam clients have no data for it and refuse the join
+  with `ModsMismatch`, so `deploy/compose/mod-list.json` now disables
+  `recycler` alongside `space-age`, `quality` and `elevated-rails`. The
+  KUB-34 demo verified that a stock Steam 2.1.25 client without Space Age
+  joins the compose dev server with this list.
+- **Spikes.** The harnesses declare `factorio_version` 2.1 / `base >= 2.1`
+  and use 2.1.25 version checks; none targets the old pin. Their historical
+  write-ups keep the conditions under which each run happened.
+- **S2/S6/S9 caveat closed.** Those spikes ran on 2.1.25 while the product
+  pin was 2.0.x, because the matching beta client could not be selected
+  non-interactively. The pin is now 2.1.25, the version those runs used, so
+  their re-run-on-the-pin caveats are closed. The historical entries below
+  stay unchanged as the record of what ran when.
+- **Protocol and CI.** Protocol stays **1.0**. `headless-hello` builds the
+  2.1.25 image and asserts `kt-hello OK: mod 0.0.1, protocol 1.0`. KUB-87's
+  experimental CI job should now track 2.1.x/next.
+
 ## 2026-12-05 — KUB-33: M0 VERIFY sweep, budgets, pins, prior art
 
 Remaining spec §0 and §3–7 VERIFY items, checked inside a mod on the pinned

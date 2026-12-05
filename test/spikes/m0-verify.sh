@@ -2,7 +2,7 @@
 # Throwaway probe (KUB-33): resolve the remaining spec §3–7 VERIFY items
 # against the pinned headless image. Prints the version, the server flags
 # from --help, the mod-list.json a fresh mod directory gets by default, and
-# a JSON report of the 2.0 API renames and event names from inside a mod.
+# a JSON report of the 2.1 API renames and event names from inside a mod.
 #
 # Requires docker and the pinned image (make image). Nothing is kept.
 set -euo pipefail
@@ -25,7 +25,7 @@ run() {
 mkdir -p "$TMP/mods/m0verify"
 cat > "$TMP/mods/m0verify/info.json" <<'EOF'
 {"name": "m0verify", "version": "0.0.1", "title": "M0 VERIFY probe",
- "author": "kubetorio", "factorio_version": "2.0", "dependencies": ["base >= 2.0"]}
+ "author": "kubetorio", "factorio_version": "2.1", "dependencies": ["base >= 2.1"]}
 EOF
 cat > "$TMP/mods/m0verify/control.lua" <<'EOF'
 local function has(obj, key)
