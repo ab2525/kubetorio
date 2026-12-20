@@ -61,7 +61,6 @@ func Build(in Input) (World, error) {
 	}
 
 	index := newModelIndex(in.Model)
-	graph := model.NewGraph(in.Model)
 	world := World{
 		Ctx:      ctx,
 		Label:    label,
@@ -109,7 +108,7 @@ func Build(in Input) (World, error) {
 		}
 		for _, workload := range district.Workloads {
 			for _, placement := range workload.Pods {
-				entity, ok, err := renderPod(ctx, placement, index, graph)
+				entity, ok, err := renderPod(ctx, placement, index)
 				if err != nil {
 					return World{}, err
 				}
@@ -239,7 +238,7 @@ func headerPosition(district layout.DistrictLayout, rows []int) (layout.Position
 	return layout.Position{}, false
 }
 
-func renderPod(ctx string, placement layout.PodPlacement, index *modelIndex, graph *model.Graph) (protocol.EntUpsert, bool, error) {
+func renderPod(ctx string, placement layout.PodPlacement, index *modelIndex) (protocol.EntUpsert, bool, error) {
 	if !placement.Placed {
 		return protocol.EntUpsert{}, false, nil
 	}
@@ -256,10 +255,8 @@ func renderPod(ctx string, placement layout.PodPlacement, index *modelIndex, gra
 		uid = types.UID(placement.UID)
 	}
 	node := placement.Node
-	if node == "" && graph != nil {
-		if graphPod, ok := graph.Pod(pod.Namespace, pod.Name); ok && graphPod.Node != nil {
-			node = graphPod.Node.Name
-		}
+	if node == "" {
+		node = pod.Spec.NodeName
 	}
 
 	label := "Pod/" + name

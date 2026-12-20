@@ -27,8 +27,11 @@ keeps the implementation-level answers beside the code.
   core, `kt-pod-2` over one and up to two cores, and `kt-pod-3` above two
   cores. The tier prototypes share the existing void-energy fixed recipe and
   3×3 footprint. Pods with more than one container carry a
-  `containers-<n>` badge; the count is also in tags. Pod phase is passed through
-  as status for now; the full phase/rollout appearance mapping is KUB-49.
+  `containers-<n>` badge; the count is also in tags. Fixed-completion Jobs
+  show `succeeded=<n>/<completions>`; work-queue Jobs show `succeeded=<n>`
+  rather than inventing a target. Suspended CronJobs use status/tags and do
+  not get an extra badge. Pod phase is passed through as status for now; the
+  full phase/rollout appearance mapping is KUB-49.
 - **Tests/docs.** Golden files cover the complete desired world; unit tests
   cover tint determinism, tier boundaries and op ordering. Prototype docs
   and the headless prototype inventory include the new entities.

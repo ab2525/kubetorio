@@ -182,6 +182,32 @@ func TestPodTierUsesEffectiveCPURequest(t *testing.T) {
 	}
 }
 
+func TestJobAndCronJobStates(t *testing.T) {
+	workQueue := job("job-wq", testNamespace, "worker", 1, 3, 0, 5, false)
+	workQueue.Spec.Completions = nil
+	suspended := cronJob("cron-paused", testNamespace, "nightly", "0 0 * * *", true)
+	index := newModelIndex(model.Input{
+		Jobs:     []*batchv1.Job{workQueue},
+		CronJobs: []*batchv1.CronJob{suspended},
+	})
+
+	jobData := index.workloads[workloadKey{testNamespace, model.KindJob, "worker"}]
+	if jobData.label != "Job/worker succeeded=3" {
+		t.Fatalf("work-queue job label = %q", jobData.label)
+	}
+	if _, exists := jobData.tags["completions"]; exists {
+		t.Fatalf("work-queue job tags = %v, must not invent a fixed completion target", jobData.tags)
+	}
+
+	cronData := index.workloads[workloadKey{testNamespace, model.KindCronJob, "nightly"}]
+	if cronData.status != "suspended" {
+		t.Fatalf("suspended cronjob status = %q", cronData.status)
+	}
+	if !reflect.DeepEqual(cronData.badges, []string{"clock"}) {
+		t.Fatalf("suspended cronjob badges = %v, want only the clock", cronData.badges)
+	}
+}
+
 func TestWorldOpsAndEmptyWorld(t *testing.T) {
 	world, err := Build(Input{Ctx: "empty"})
 	if err != nil {

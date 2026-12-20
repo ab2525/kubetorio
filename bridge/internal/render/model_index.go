@@ -166,8 +166,9 @@ func (ix *modelIndex) addDaemonSet(daemonSet *appsv1.DaemonSet) {
 }
 
 func (ix *modelIndex) addJob(job *batchv1.Job) {
-	completions := 1
-	if job.Spec.Completions != nil {
+	completions := 0
+	hasCompletions := job.Spec.Completions != nil
+	if hasCompletions {
 		completions = int(*job.Spec.Completions)
 	}
 	succeeded := int(job.Status.Succeeded)
@@ -188,19 +189,24 @@ func (ix *modelIndex) addJob(job *batchv1.Job) {
 	} else if status == "failed" {
 		badges = append(badges, "failed")
 	}
+	label := fmt.Sprintf("%s/%s succeeded=%d", model.KindJob, job.Name, succeeded)
+	tags := map[string]string{
+		"succeeded": fmt.Sprintf("%d", succeeded),
+		"failed":    fmt.Sprintf("%d", failed),
+		"active":    fmt.Sprintf("%d", active),
+	}
+	if hasCompletions {
+		label += fmt.Sprintf("/%d", completions)
+		tags["completions"] = fmt.Sprintf("%d", completions)
+	}
 	ix.put(workloadKey{job.Namespace, model.KindJob, job.Name}, workloadData{
 		uid:    job.UID,
 		kind:   model.KindJob,
 		proto:  ProtoJob,
-		label:  fmt.Sprintf("%s/%s succeeded=%d/%d", model.KindJob, job.Name, succeeded, completions),
+		label:  label,
 		status: status,
 		badges: badges,
-		tags: map[string]string{
-			"completions": fmt.Sprintf("%d", completions),
-			"succeeded":   fmt.Sprintf("%d", succeeded),
-			"failed":      fmt.Sprintf("%d", failed),
-			"active":      fmt.Sprintf("%d", active),
-		},
+		tags:   tags,
 	})
 }
 
@@ -211,9 +217,6 @@ func (ix *modelIndex) addCronJob(cronJob *batchv1.CronJob) {
 		status = "suspended"
 	}
 	badges := []string{"clock"}
-	if suspended {
-		badges = append(badges, "suspended")
-	}
 	label := model.KindCronJob + "/" + cronJob.Name
 	if cronJob.Spec.Schedule != "" {
 		label += " [" + cronJob.Spec.Schedule + "]"
