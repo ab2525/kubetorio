@@ -20,7 +20,9 @@
         "b": 0.9,
         "a": 1
       },
-      "flags": []
+      "flags": [
+        "kt-namespace-seen"
+      ]
     },
     {
       "op": "zone.upsert",
@@ -40,7 +42,9 @@
         "b": 0.405,
         "a": 1
       },
-      "flags": []
+      "flags": [
+        "kt-namespace-seen"
+      ]
     }
   ],
   "entities": [
@@ -63,9 +67,12 @@
         "active": "0",
         "kind": "CronJob",
         "namespace": "demo",
+        "role": "workload",
         "schedule": "0 * * * *",
         "suspend": "false",
-        "workload": "backup"
+        "uid": "cron-uid",
+        "workload": "backup",
+        "workload_kind": "CronJob"
       }
     },
     {
@@ -88,8 +95,11 @@
         "kind": "DaemonSet",
         "namespace": "demo",
         "ready": "2",
+        "role": "workload",
+        "uid": "ds-uid",
         "updated": "2",
-        "workload": "agent"
+        "workload": "agent",
+        "workload_kind": "DaemonSet"
       }
     },
     {
@@ -110,8 +120,11 @@
         "kind": "Deployment",
         "namespace": "demo",
         "ready": "1",
+        "role": "workload",
+        "uid": "dep-uid",
         "updated": "2",
-        "workload": "web"
+        "workload": "web",
+        "workload_kind": "Deployment"
       }
     },
     {
@@ -135,8 +148,11 @@
         "failed": "0",
         "kind": "Job",
         "namespace": "demo",
+        "role": "workload",
         "succeeded": "1",
-        "workload": "migrate"
+        "uid": "job-uid",
+        "workload": "migrate",
+        "workload_kind": "Job"
       }
     },
     {
@@ -154,7 +170,9 @@
       "badges": [],
       "tags": {
         "node": "node-a",
-        "pool": "workers"
+        "pool": "workers",
+        "role": "node",
+        "uid": "node-a-uid"
       }
     },
     {
@@ -172,7 +190,9 @@
       "badges": [],
       "tags": {
         "node": "node-b",
-        "pool": "workers"
+        "pool": "workers",
+        "role": "node",
+        "uid": "node-b-uid"
       }
     },
     {
@@ -194,7 +214,9 @@
         "namespace": "demo",
         "node": "node-a",
         "pod": "web-0",
+        "role": "pod",
         "tier": "1",
+        "uid": "pod-a",
         "workload": "web",
         "workload_kind": "Deployment"
       }
@@ -220,7 +242,9 @@
         "namespace": "demo",
         "node": "node-b",
         "pod": "web-1",
+        "role": "pod",
         "tier": "2",
+        "uid": "pod-b",
         "workload": "web",
         "workload_kind": "Deployment"
       }
@@ -246,7 +270,9 @@
         "namespace": "demo",
         "node": "node-a",
         "pod": "db-0",
+        "role": "pod",
         "tier": "3",
+        "uid": "pod-db-0",
         "workload": "db",
         "workload_kind": "StatefulSet"
       }
@@ -270,7 +296,9 @@
         "namespace": "demo",
         "node": "node-a",
         "pod": "migrate-0",
+        "role": "pod",
         "tier": "1",
+        "uid": "pod-job-0",
         "workload": "migrate",
         "workload_kind": "Job"
       }
@@ -294,7 +322,9 @@
         "namespace": "demo",
         "node": "node-b",
         "pod": "loose",
-        "tier": "1"
+        "role": "pod",
+        "tier": "1",
+        "uid": "pod-loose"
       }
     },
     {
@@ -317,8 +347,11 @@
         "kind": "StatefulSet",
         "namespace": "demo",
         "ready": "3",
+        "role": "workload",
+        "uid": "sts-uid",
         "updated": "3",
-        "workload": "db"
+        "workload": "db",
+        "workload_kind": "StatefulSet"
       }
     }
   ]

@@ -144,6 +144,34 @@ func TestGoldenEmptyWorld(t *testing.T) {
 	assertGolden(t, "empty.golden.json", world)
 }
 
+func TestNamespaceSeenFlags(t *testing.T) {
+	tests := []struct {
+		name string
+		seen bool
+		want string
+	}{
+		{name: "namespace object seen", seen: true, want: layout.ZoneFlagNamespaceSeen},
+		{name: "district auto-created by pod", seen: false, want: layout.ZoneFlagNamespaceUnseen},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			input := testInput(t)
+			input.Layout.Districts[0].NamespaceSeen = test.seen
+			world, err := Build(input)
+			if err != nil {
+				t.Fatalf("Build: %v", err)
+			}
+			zone := world.Zones[0]
+			if zone.ID != "namespace/ns-demo-uid" {
+				t.Fatalf("zone id = %q", zone.ID)
+			}
+			if !contains(zone.Flags, test.want) {
+				t.Fatalf("zone flags = %v, want %q", zone.Flags, test.want)
+			}
+		})
+	}
+}
+
 func TestTintIsDeterministicAndNameBased(t *testing.T) {
 	first := tintFor("team-a")
 	if first != tintFor("team-a") {

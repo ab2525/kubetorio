@@ -16,7 +16,10 @@ keeps the implementation-level answers beside the code.
   namespace/name fallback only for synthetic objects. Zones sort by ID and
   entities by key; duplicate keys are an error. Namespace zones use the
   layout rectangle and a name-hash tint; the mod derives both the nameplate
-  and map tag from the zone label/tint.
+  and map tag from the zone label/tint. Zones carry the
+  `kt-namespace-seen`/`kt-namespace-unseen` flags consumed by KUB-47's
+  `/kt-dump` rebuild, and entities carry the `namespace`/`role`/`uid`
+  identity tags the rebuild uses.
 - **Mapping.** Nodes use `kt-node`; Deployments, StatefulSets and DaemonSets
   use `kt-workload-header` with bridge-formatted
   `desired=… ready=… updated=…`; Jobs use `kt-job`; CronJobs use
@@ -35,6 +38,54 @@ keeps the implementation-level answers beside the code.
 - **Tests/docs.** Golden files cover the complete desired world; unit tests
   cover tint determinism, tier boundaries and op ordering. Prototype docs
   and the headless prototype inventory include the new entities.
+
+## 2026-12-20 — KUB-47: layout persistence and /kt-dump rebuild
+
+- **Embedded store: bbolt v1.3.8.** The spec allows bbolt or SQLite. bbolt is
+  pure Go, so it keeps the bridge's `CGO_ENABLED=0` build and the Alpine image
+  intact; the SQLite options would have required either cgo or a much larger
+  pure-Go driver. One bbolt file holds one JSON state value per kube context
+  under the `layout-v1` bucket. The store is opened with a one-second lock
+  timeout; a second bridge process cannot silently share it. No other
+  database or filesystem format is involved.
+- **What is persisted.** The store holds a versioned `layout.State`, not the
+  read-model `Snapshot`: next first-seen sequence, both shelf packers
+  (including empty shelves/holes), district class/rect/object count/namespace
+  flags, every row owner, workload row claims and slot map, pod
+  row/column/ordinal/placement, node-pool rows and node yard slots, last
+  migration time, pending overflow records, and overflow events. Restoring
+  those fields restores both current positions and future allocation
+  behaviour. `NewFromState`/`Engine.Restore` validate the stored config and
+  return `ErrConfigMismatch` instead of restoring onto different geometry.
+  `Engine.Save` holds a save mutex across export and write so concurrent
+  informer-driven saves cannot persist an older snapshot over a newer one.
+- **Lost store recovery.** `layout.RebuildFromDump(oracle.Snapshot, config)`
+  reads the rendered world: namespace/system zones give plot rectangles,
+  `kt-node` entities give yard slots, `kt-workload-header` entities give row
+  ownership, and `kt-pod` entities give pod slots. Identities use the
+  renderer's `namespace`, `role`, `workload`, `workload_kind`, `pod`, `node`,
+  `pool`, and `uid` tags, with key/label fallbacks for the M1 fixture form.
+  Every observed object keeps its exact position, and new allocations avoid
+  all observed plots/rows/slots. Unplaced pods are not in `/kt-dump`; they are
+  re-derived from the informer stream after recovery. Allocation history that
+  is not visible in the world (abandoned shelves/rows and exact first-seen
+  sequence numbers) is re-derived deterministically, so the store remains
+  the authoritative source for future allocation behaviour. The renderer marks
+  a pod-auto-created district with the `kt-namespace-unseen` zone flag (and
+  `kt-namespace-seen` once the namespace object arrives), so a rebuild
+  preserves whether the first namespace observation may still reclassify the
+  plot. A missing flag means seen. DaemonSet node fallback uses the pod's row
+  position within its workload, not the absolute district row.
+- **Tests.** A restart test saves a multi-district, multi-class world with
+  freed slots, holes, nodes, StatefulSet/DaemonSet pods, overflow events and
+  pending state, reopens the file, and compares the full snapshot plus
+  subsequent allocations. A lost-store test deletes the bbolt file, rebuilds
+  from a rendered `/kt-dump` snapshot, and compares every visible district,
+  pod and node position plus subsequent allocations. Additional regressions
+  cover explicit empty config slices, concurrent saves, unseen-namespace
+  reclassification, and tagless DaemonSet node inference. A cold-start test
+  builds the same observation sequence twice. `make test` and `make lint`
+  pass.
 
 ## 2026-12-20 — KUB-44: informers for core workload kinds
 

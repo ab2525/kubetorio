@@ -169,6 +169,10 @@ func renderDistrict(ctx string, district layout.DistrictLayout, index *modelInde
 	if namespace, ok := index.namespaces[name]; ok {
 		uid = namespace.UID
 	}
+	flags := []string{layout.ZoneFlagNamespaceSeen}
+	if !district.NamespaceSeen {
+		flags[0] = layout.ZoneFlagNamespaceUnseen
+	}
 	return protocol.ZoneUpsert{
 		Ctx:   ctx,
 		ID:    keyFor(model.KindNamespace, uid, "", name),
@@ -176,7 +180,7 @@ func renderDistrict(ctx string, district layout.DistrictLayout, index *modelInde
 		Rect:  protocol.Rect{X: float64(district.Rect.X), Y: float64(district.Rect.Y), W: float64(district.Rect.W), H: float64(district.Rect.H)},
 		Label: name,
 		Tint:  tintFor(name),
-		Flags: []string{},
+		Flags: flags,
 	}, nil
 }
 
@@ -214,9 +218,12 @@ func renderWorkload(ctx string, district layout.DistrictLayout, workload layout.
 		Status: data.status,
 		Badges: append([]string(nil), data.badges...),
 		Tags: map[string]string{
-			"kind":      data.kind,
-			"namespace": ref.Namespace,
-			"workload":  ref.Name,
+			"kind":          data.kind,
+			"namespace":     ref.Namespace,
+			"role":          "workload",
+			"uid":           string(data.uid),
+			"workload":      ref.Name,
+			"workload_kind": data.kind,
 		},
 	}
 	for key, value := range data.tags {
@@ -271,6 +278,8 @@ func renderPod(ctx string, placement layout.PodPlacement, index *modelIndex) (pr
 	tags := map[string]string{
 		"namespace":         pod.Namespace,
 		"pod":               name,
+		"role":              "pod",
+		"uid":               string(uid),
 		"containers":        fmt.Sprintf("%d", len(pod.Spec.Containers)),
 		"cpu_request_milli": fmt.Sprintf("%d", effectiveCPUMilli(pod)),
 		"tier":              fmt.Sprintf("%d", tier),
@@ -305,7 +314,10 @@ func renderNode(ctx string, placement layout.NodePlacement, index *modelIndex) p
 	if node, ok := index.nodes[placement.Name]; ok {
 		uid = node.UID
 	}
-	tags := map[string]string{"node": placement.Name}
+	tags := map[string]string{"node": placement.Name, "role": "node"}
+	if uid != "" {
+		tags["uid"] = string(uid)
+	}
 	if placement.Pool != "" {
 		tags["pool"] = placement.Pool
 	}

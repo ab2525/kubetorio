@@ -214,11 +214,40 @@ All slices are sorted by first-seen sequence with stable name tie-breakers;
 map iteration order never reaches the snapshot. `District`, `Pod`, and
 `Node` lookups are convenience wrappers around the same state.
 
-For KUB-47, persistence must preserve the first-seen sequences, shelf
-state (including holes), workload row claims, pod slots, node/pool rows,
-last migration times, and pending records. Restoring those fields restores
-both current positions and future allocation behavior; the snapshot is the
-read model, not a sufficient on-disk format.
+For persistence, the engine exports `layout.State` and restores it with
+`NewFromState` / `Engine.Restore`. The state is deliberately **not** the
+`Snapshot` read model: it includes the next first-seen sequence, shelf state
+(including holes), row owners, workload row claims and slot maps, pod
+assignments, node/pool rows, last migration times, pending records, and
+events. Restoring those fields restores both current positions and future
+allocation behaviour.
+
+The bridge stores one state value per kube context in a single bbolt file
+(`layout.OpenStore`, `Engine.Save`, `layout.Load`). `Load` reports whether an
+entry existed; a missing entry is the signal to rebuild.
+
+`layout.RebuildFromDump(oracle.Snapshot, config)` is the lost-store recovery
+path. It treats the rendered world as the assignment record:
+
+- namespace/system zones provide plot rectangles and plot classes;
+- `kt-node` entities provide Node Yard slots and pools;
+- `kt-workload-header` entities provide workload row claims;
+- `kt-pod` entities provide pod slots.
+
+A district can be auto-created by a pod before its Namespace object arrives.
+To preserve that distinction, the renderer should put
+`layout.ZoneFlagNamespaceSeen` or `layout.ZoneFlagNamespaceUnseen` in the
+zone's flags. A missing flag means seen, matching a normal namespace zone.
+
+Entity identity uses the renderer's `namespace`, `role`, `workload`,
+`workload_kind`, `pod`, `node`, `pool`, and `uid` tags, with conventional
+key/label fallbacks for the M1 fixture form. Every observed object keeps its
+exact position, and new allocations avoid all observed plots, rows and slots.
+Unplaced pods are not rendered and are re-derived from the informer stream
+after recovery. Allocation history that is not visible in the world
+(abandoned shelves/rows and exact first-seen sequence numbers) is re-derived
+deterministically, so the store remains authoritative for future allocation
+behaviour.
 
 ## Tests
 
@@ -231,6 +260,16 @@ boundaries, geography, first-seen shelf packing, row/slot reuse,
 StatefulSet ordinals, DaemonSet node slots, loose pods, node pools,
 overflow logging/announcement/rate limiting, and reindexing after
 migration.
+
+Persistence tests in `persist_test.go` and `rebuild_test.go` cover the three
+KUB-47 recovery cases:
+
+- save, close and reopen the bbolt file, then compare the complete snapshot
+  and continue allocating identically;
+- delete the store file, rebuild from a rendered `/kt-dump` snapshot, and
+  verify every visible district, pod and node keeps its position;
+- build the same observation sequence twice and compare the cold-start
+  snapshots.
 
 The property tests in `property_test.go` run randomized operation
 sequences and assert:
