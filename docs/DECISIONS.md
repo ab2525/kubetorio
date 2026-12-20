@@ -4,6 +4,50 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-20 — KUB-50: world reconciler, debounce and resync
+
+- **Observed mirror.** `bridge/internal/world` keys the acknowledged mirror
+  by context. `Diff` is a deterministic desired-vs-observed comparison:
+  changed surface/zones/entities are upserted, vanished zones/entities are
+  removed, and status/badge-only changes use `ent.status`. `Apply` advances
+  the mirror only from error-free `/kt-apply` replies; a reply with op
+  errors, a bad sequence/acknowledgement, or a transport failure leaves
+  that command's changes unobserved and marks the context for a full
+  resync.
+- **Debounce.** Status and badge changes for an existing entity use a
+  trailing 200 ms per-entity debounce. Repeated observations of the same
+  status do not extend it, a flap back to the acknowledged value cancels it,
+  and a structural upsert carries its current status immediately. Each
+  entity has an independent deadline; the command loop wakes on the earliest
+  one so idle informer periods still flush status updates.
+- **Resync.** The first plan for a context, and every plan after an apply
+  failure, is a full mark-and-sweep: `resync.begin`, `surface.ensure`, the
+  complete sorted zone/entity set, then `resync.end`. The generation starts
+  above the value in `/kt-hello` so a bridge restart cannot reuse the save's
+  current generation. A resync advances the observed mirror only after
+  every command in it succeeds.
+- **Live pipeline.** `world.Projector`/`SyncLayout` consume informer
+  snapshots in first-seen order, map pods to their drawn controller
+  (ReplicaSets resolve to their Deployment), preserve existing layout slots
+  and render the desired world. `kubetorio run --config` enables the one
+  observe-mode context; informer events trigger reconciliation, `/kt-poll`
+  remains active, and each entity's debounce timer drives status flushes.
+  Non-observe modes are refused until their milestone. The layout store is
+  loaded before informers start, a missing/mismatched store is rebuilt from
+  `/kt-dump`, and assignments are saved before the first draw. Unchanged
+  pods keep their slots (status-only reconciles do not re-place them or
+  advance the layout sequence), and the informer's current workload UID
+  wins over a stale UID in an old pod's owner chain.
+- **Configuration.** `--config`/`KUBETORIO_CONFIG` selects the context file;
+  `--layout-store`/`KUBETORIO_LAYOUT_STORE` overrides the bbolt path
+  (default: the user config directory); `--surface-label` and
+  `--status-debounce` (default 200 ms) tune the live pipeline. Without
+  `--config`, the existing handshake-and-poll behaviour is unchanged.
+- **Tests.** Unit tests cover desired/observed diffing, acknowledgement
+  gating, startup/error resync generations, trailing and per-entity
+  debounce, status cancellation, structural upserts, and model→layout→render
+  scale-up/removal stability (including unchanged-state and canonical-UID
+  regressions).
 ## 2026-12-20 — KUB-49: pod appearance and rollout tint
 
 - **State mapping.** `internal/render/appearance.go` turns each spec 4.3 pod
