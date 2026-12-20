@@ -48,8 +48,13 @@ Prerequisites:
   the prompt-visible diff/base directory, and known credential values from it
   are added to the output scrubber. It preserves the developer's provider
   configuration and applies the same Ergo model identity and pricing as CI.
-  Local runs allow 32,768 output tokens and a 32 MiB JSON stream so large
+  Local runs allow 65,536 output tokens and a 32 MiB JSON stream so large
   diffs can finish; the CI workflow keeps its 8,192-token and 8 MiB limits.
+
+  Ergo 1.0 supports a 1,000,000-token context window. Pi's catalog lists
+  1,048,576; the shared model override pins the confirmed 1,000,000 ceiling
+  and preserves a smaller developer override rather than exceeding it. The
+  local 65,536 value is an output-token cap, not a context-window setting.
 
 The local runner cannot create CI's separate-UID sandbox without sudo. Pi runs
 with the developer's permissions, so review only checkouts and files you trust.
@@ -67,10 +72,23 @@ working directory, and untracked files are not visible to it. The runner uses
 the same output parser, sanitizer and cost calculation as the PR path. It
 prints diagnostics and cost to stderr, and the review itself to stdout.
 
+Large diffs are split at file boundaries into deterministic chunks of at most
+256 KiB. A file too large for one chunk is split with its header repeated on
+every piece. At most four chunks (1 MiB total) are reviewed; the hard limit is
+named in the review's `Not checked` line and on stderr, with the affected
+files. Each chunk gets its own model call, and findings are merged by path and
+line, renumbered, and capped at 12 before the single review is printed or
+posted. Local timeouts apply per chunk; the CI review budget covers all chunks
+together.
+
 A successful review exits 0 whether or not it has findings: it is advisory.
-Missing Node, Git, Pi, a bad base, an empty diff, authentication failures,
-timeouts and invalid reviewer output exit nonzero and say that no review was
-produced. Those messages are setup/infrastructure failures, not code findings.
+Failures are classified and reported separately: timeout/deadline,
+authentication/authorization (only when Pi reports auth evidence), model or
+service errors, malformed output, and context/output-limit (oversized review)
+failures. Non-auth failures never claim a credentials problem. Missing Node,
+Git, Pi, a bad base, an empty diff and invalid reviewer output also exit
+nonzero and say that no review was produced. Those messages are
+setup/infrastructure failures, not code findings.
 
 For debugging, `KEEP_REVIEW_TEMP=1 make review` keeps the temporary review
 files and the separate auth copy and prints their paths. Both contain
@@ -89,11 +107,12 @@ sensitive data; delete them when done.
 
 The comment contains a hidden `kubetorio-advisory-review:v1` marker. Later
 pushes update that comment; duplicate marker comments created by the workflow
-are removed. Reviewer failures, timeouts, malformed output and missing
-configuration produce an infrastructure notice that explicitly says it is not
-a code finding. The job is `continue-on-error`; do not add it to required
-status checks. Consider a blocking policy only after measuring precision on
-real PRs.
+are removed. Chunked reviews are aggregated into this one comment, so a large
+PR does not produce a comment per chunk. Reviewer failures, timeouts,
+malformed output and missing configuration produce an infrastructure notice
+that explicitly says it is not a code finding. The job is `continue-on-error`;
+do not add it to required status checks. Consider a blocking policy only after
+measuring precision on real PRs.
 
 The workflow uses `pull_request_target` so fork PRs cannot replace the workflow
 or helper scripts. The workflow, helpers and base checkout come from the PR
@@ -251,10 +270,12 @@ Ergo US on-demand rates used by the Pi 1.10.0 catalog in us-east-1 are:
 | Cache write | $1.375 / 1M tokens |
 
 Check [Amazon Bedrock pricing](https://aws.amazon.com/bedrock/pricing/) for
-current rates. The workflow limits output to 8,192 tokens, the diff to 256 KiB,
-Pi's stdout to 8 MiB, the review comment to 20,000 characters, and one run to
-10 minutes. It does not set a hard AWS spend cap; use an AWS Budgets alert for
-the account or role if needed.
+current rates. The workflow limits output to 8,192 tokens, the diff to 256 KiB
+per chunk and at most four chunks (1 MiB total), Pi's stdout to 8 MiB per
+chunk, the review comment to 20,000 characters, and all chunks together to 10
+minutes. Later chunks beyond the hard limit are named but not reviewed. It
+does not set a hard AWS spend cap; use an AWS Budgets alert for the account or
+role if needed.
 
 Measured on 2026-12-20 with Pi 1.10.0 and Ergo (details in
 [advisory-review-verification.md](advisory-review-verification.md)):
@@ -306,11 +327,22 @@ The fixtures are in `test/advisory-review/fixtures/`.
 - **AWS credentials notice:** check the role trust conditions, the OIDC
   provider, the role ARN, and that the workflow path/ref still matches
   `job_workflow_ref`. Also verify model access in us-east-1.
+- **Authentication notice:** Pi reported auth evidence (for example an
+  `AccessDeniedException`, HTTP 401/403, or expired token). Check the role and
+  model access. Timeout, malformed-output, context-limit and model/service
+  notices do not claim an auth failure.
+- **Timeout notice:** the review did not finish within its deadline. The diff
+  is split into chunks first; reduce the change size or raise
+  `LOCAL_REVIEW_TIMEOUT_MS` for local runs. CI keeps one 10-minute budget for
+  all chunks.
 - **Model error:** check Bedrock service health/quota and that
   `us.amazon.ergo-1.0` is still available. The existing CI jobs are unaffected.
 - **Malformed/output-limit notice:** inspect the run's artifacts and logs. Raw
   model output is not posted as a finding. Re-run the fixture verifier before
-  changing validation.
+  changing validation. `KEEP_REVIEW_TEMP=1 make review` keeps local Pi output.
+- **Context-limit / oversized review:** split the PR. `make review` already
+  chunks up to the hard limit and names anything left out; it never reports an
+  oversized review as a credentials failure.
 - **Credential guard notice:** treat it as a security event. Check that the
   broker/UID isolation and output validation were not changed before posting
   another review.

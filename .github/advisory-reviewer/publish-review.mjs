@@ -22,15 +22,23 @@ const NOTICES = {
   },
   timeout: {
     title: "Advisory review timed out",
-    text: "The review exceeded its 10-minute budget and was stopped. No code findings were produced.",
+    text: "The review exceeded its 10-minute deadline and was stopped. This is a timeout, not an authentication failure. No code findings were produced.",
   },
   output_limit: {
-    title: "Advisory review unavailable",
-    text: "The reviewer exceeded its output limit. No code findings were produced.",
+    title: "Advisory review hit an output limit",
+    text: "The reviewer exceeded the model output/JSON stream limit or the 20,000-character review cap. This is a size-limit failure, not an authentication failure. No code findings were produced.",
+  },
+  context_limit: {
+    title: "Advisory review exceeded the model context window",
+    text: "The review input exceeded Ergo's context window. Split the change into smaller reviews. No code findings were produced.",
+  },
+  auth: {
+    title: "Advisory review could not authenticate to Amazon Bedrock",
+    text: "Pi reported an authentication or authorization failure. Check the OIDC role, trust policy, Bedrock model access, and the redacted job log. No code findings were produced.",
   },
   malformed: {
     title: "Advisory review unavailable",
-    text: "The reviewer returned malformed or incomplete output. No code findings were produced.",
+    text: "The reviewer returned malformed or incomplete output. This is an output-format failure, not an authentication diagnosis. No code findings were produced.",
   },
   credential_guard: {
     title: "Advisory review output withheld",
@@ -38,7 +46,7 @@ const NOTICES = {
   },
   model_error: {
     title: "Advisory review unavailable",
-    text: "Pi or Amazon Bedrock could not complete the review. No code findings were produced.",
+    text: "Pi or Amazon Bedrock could not complete the review because of a model, service, or runtime error. This is not an authentication diagnosis unless the job log shows auth evidence. No code findings were produced.",
   },
   reviewer_error: {
     title: "Advisory review unavailable",
@@ -85,7 +93,14 @@ function buildComment(result, repo) {
       const cost = safeCost(result.estimatedCostUsd);
       if (duration) metadata.push(duration);
       if (cost) metadata.push(`estimated model cost ${cost}`);
-      if (result.diffTruncated === true) metadata.push("diff truncated at 256 KiB");
+      if (result.chunkCount > 1) metadata.push(`${result.chunkCount} diff chunks`);
+      if (result.diffTruncated === true) {
+        metadata.push(
+          result.hardLimited === true
+            ? "diff hard limit reached; later chunks were not reviewed"
+            : "diff truncated at 256 KiB",
+        );
+      }
       return [
         MARKER,
         "## 🐴 Advisory review — Ergo + Ponytail",
