@@ -22,6 +22,7 @@ import {
 } from "../review-config.mjs";
 import {
   countUntracked,
+  copyTrackedWorktree,
   parseArgs,
   resolveBase,
   resolvePiRuntime,
@@ -47,6 +48,7 @@ function makeRepo() {
   git("init", "-q");
   git("config", "user.name", "Local Review Test");
   git("config", "user.email", "local-review@example.invalid");
+  git("config", "commit.gpgsign", "false");
   writeFileSync(join(dir, "tracked.txt"), "one\n");
   git("add", ".");
   git("commit", "-q", "-m", "base");
@@ -145,6 +147,25 @@ test("parseArgs defaults to main and accepts another base", () => {
   assert.equal(parseArgs(["--help"]).help, true);
   assert.throws(() => parseArgs(["--base"]), ReviewSetupError);
   assert.throws(() => parseArgs(["--unknown"]), ReviewSetupError);
+});
+
+test("review snapshot copies tracked edits but not untracked files", () => {
+  const { dir, git } = makeRepo();
+  const snapshot = tempDir("kubetorio-local-review-snapshot-");
+  try {
+    writeFileSync(join(dir, "tracked.txt"), "snapshot\n");
+    writeFileSync(join(dir, "untracked.txt"), "not reviewed\n");
+    copyTrackedWorktree(dir, snapshot);
+    assert.equal(readFileSync(join(snapshot, "tracked.txt"), "utf8"), "snapshot\n");
+    assert.throws(() => readFileSync(join(snapshot, "untracked.txt"), "utf8"));
+
+    git("add", "-N", "untracked.txt");
+    copyTrackedWorktree(dir, snapshot);
+    assert.equal(readFileSync(join(snapshot, "untracked.txt"), "utf8"), "not reviewed\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(snapshot, { recursive: true, force: true });
+  }
 });
 
 test("local diff includes tracked edits and opt-in untracked files", () => {

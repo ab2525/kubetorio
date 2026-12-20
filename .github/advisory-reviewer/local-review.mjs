@@ -6,6 +6,7 @@ import {
   constants as fsConstants,
   cpSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -14,7 +15,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   buildPiArgs,
@@ -108,6 +109,38 @@ export function countUntracked(root) {
   return result.stdout.split("\0").filter(Boolean).length;
 }
 
+/**
+ * Snapshot the files a PR would contain: tracked files as they exist in the
+ * working tree, with no untracked files. The reviewer reads this snapshot, not
+ * a live checkout that could change during the run.
+ */
+export function copyTrackedWorktree(root, destination) {
+  const result = git(root, ["ls-files", "-z"]);
+  if (result.status !== 0) {
+    throw new ReviewSetupError(
+      "could not list tracked files for the review snapshot",
+      (result.stderr || "").trim(),
+    );
+  }
+
+  mkdirSync(destination, { recursive: true, mode: 0o700 });
+  for (const relative of result.stdout.split("\0")) {
+    if (!relative) continue;
+    const source = join(root, relative);
+    const target = join(destination, relative);
+    let stat;
+    try {
+      stat = lstatSync(source);
+    } catch (error) {
+      if (error?.code === "ENOENT") continue; // deleted in the working tree
+      throw error;
+    }
+    if (!stat.isFile() && !stat.isSymbolicLink()) continue; // e.g. submodule
+    mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
+    cpSync(source, target, { dereference: false, force: true });
+  }
+}
+
 export function writeLocalDiff(root, mergeBase, destination, untrackedCount) {
   // A PR contains the branch commits; a local review must also include what is
   // staged and what is still only in the working tree. Keep the layers in that
@@ -168,6 +201,17 @@ function isExecutable(path) {
   }
 }
 
+function runtimeFor(candidate, env) {
+  if (process.platform === "win32" && /\.(?:cmd|bat)$/i.test(candidate)) {
+    return {
+      command: env.ComSpec || "cmd.exe",
+      args: ["/c", candidate],
+      label: candidate,
+    };
+  }
+  return { command: candidate, args: [], label: candidate };
+}
+
 export function resolvePiRuntime(env = process.env) {
   const explicit = env.PI_CLI?.trim();
   if (explicit) {
@@ -192,9 +236,17 @@ export function resolvePiRuntime(env = process.env) {
   const executable = process.platform === "win32" ? "pi.exe" : "pi";
   for (const directory of (env.PATH || "").split(delimiter)) {
     if (!directory) continue;
+    if (process.platform === "win32") {
+      // npm installs pi.cmd and pi.bat on Windows, not necessarily pi.exe.
+      for (const extension of [".exe", ".cmd", ".bat"]) {
+        const candidate = join(directory, `pi${extension}`);
+        if (isExecutable(candidate)) return runtimeFor(candidate, env);
+      }
+      continue;
+    }
     const candidate = join(directory, executable);
     if (isExecutable(candidate)) {
-      return { command: candidate, args: [], label: candidate };
+      return runtimeFor(candidate, env);
     }
   }
 
@@ -202,6 +254,34 @@ export function resolvePiRuntime(env = process.env) {
     "Pi runtime not found",
     "Install Pi so `pi` is on PATH, or install the pinned reviewer runtime:\n  cd .github/advisory-reviewer && npm ci --ignore-scripts",
   );
+}
+
+function collectCredentialSecrets(value, key, secrets) {
+  if (Array.isArray(value)) {
+    for (const entry of value) collectCredentialSecrets(entry, key, secrets);
+    return secrets;
+  }
+  if (!value || typeof value !== "object") return secrets;
+  for (const [name, entry] of Object.entries(value)) {
+    if (name === "env" && entry && typeof entry === "object") {
+      for (const [envName, envValue] of Object.entries(entry)) {
+        if (typeof envValue === "string" && envValue.length >= 8 &&
+            /key|token|secret|password|credential/i.test(envName)) {
+          secrets.push(envValue);
+        }
+      }
+      continue;
+    }
+    if (typeof entry === "string") {
+      if (entry.length >= 8 &&
+          /key|token|secret|password|credential|access|refresh|authorization/i.test(name)) {
+        secrets.push(entry);
+      }
+      continue;
+    }
+    collectCredentialSecrets(entry, name, secrets);
+  }
+  return secrets;
 }
 
 function defaultAgentDir() {
@@ -234,6 +314,19 @@ function prepareAgentDir(temp, env) {
       );
     }
   }
+  const secrets = [];
+  if (existsSync(authSource)) {
+    try {
+      collectCredentialSecrets(
+        JSON.parse(readFileSync(authSource, "utf8")),
+        "",
+        secrets,
+      );
+    } catch {
+      // Pi reports malformed auth; the local runner still must not echo it.
+    }
+  }
+  collectCredentialSecrets(existingModels, "", secrets);
   writeFileSync(
     join(agentDir, "models.json"),
     `${JSON.stringify(withPinnedModelConfig(existingModels, {
@@ -242,10 +335,10 @@ function prepareAgentDir(temp, env) {
     { mode: 0o600 },
   );
 
-  return { agentDir, sourceAgent, hasStoredAuth: existsSync(authSource) };
+  return { agentDir, sourceAgent, hasStoredAuth: existsSync(authSource), secrets };
 }
 
-function secretValues(env) {
+function secretValues(env, extra = []) {
   return [
     env.AWS_ACCESS_KEY_ID,
     env.AWS_SECRET_ACCESS_KEY,
@@ -254,6 +347,7 @@ function secretValues(env) {
     env.AWS_BEARER_TOKEN_BEDROCK,
     env.ACTIONS_ID_TOKEN_REQUEST_TOKEN,
     env.GITHUB_TOKEN,
+    ...extra,
   ]
     .filter((value) => typeof value === "string" && value.length >= 8)
     .sort((left, right) => right.length - left.length);
@@ -288,6 +382,7 @@ function authHint(env) {
 
 export function main(argv = process.argv.slice(2), env = process.env) {
   let temp;
+  let agentTemp;
   try {
     const { base, help } = parseArgs(argv);
     if (help) {
@@ -318,6 +413,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     const diffFile = join(temp, "change.diff");
     const diffTruncated = writeLocalDiff(root, mergeBase, diffFile, untrackedCount);
 
+    const headDir = join(temp, "head");
+    copyTrackedWorktree(root, headDir);
+
     const baseDir = join(temp, "base");
     mkdirSync(baseDir, { mode: 0o700 });
     const archiveFile = join(temp, "base.tar");
@@ -347,16 +445,22 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     }
 
     const runtime = resolvePiRuntime(env);
-    const { agentDir, sourceAgent, hasStoredAuth } = prepareAgentDir(temp, env);
+    agentTemp = mkdtempSync(join(tmpdir(), "kubetorio-review-agent-"));
+    const {
+      agentDir,
+      sourceAgent,
+      hasStoredAuth,
+      secrets: credentialSecrets,
+    } = prepareAgentDir(agentTemp, env);
     const prompt = buildReviewPrompt({
-      headDir: root,
+      headDir,
       baseDir,
       diffFile,
       diffTruncated,
       local: true,
     });
     const args = buildPiArgs({ agentDir, prompt });
-    const secrets = secretValues(env);
+    const secrets = secretValues(env, credentialSecrets);
 
     console.error(`review base: ${base} (merge-base ${mergeBase.slice(0, 12)})`);
     console.error(`review runtime: ${runtime.label}`);
@@ -374,7 +478,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
 
     const started = Date.now();
     const run = spawnSync(runtime.command, [...runtime.args, ...args], {
-      cwd: root,
+      cwd: headDir,
       env,
       encoding: "utf8",
       timeout: REVIEW_TIMEOUT_MS,
@@ -447,12 +551,17 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     console.error("This is a local review setup/infrastructure failure, not a code finding.");
     return 1;
   } finally {
-    if (temp) {
-      if (env.KEEP_REVIEW_TEMP === "1") {
-        console.error(`review files kept in ${temp} (contains a private auth copy; delete when done).`);
-      } else {
-        rmSync(temp, { recursive: true, force: true });
+    const keep = env.KEEP_REVIEW_TEMP === "1";
+    if (keep) {
+      if (temp) console.error(`review files kept in ${temp}.`);
+      if (agentTemp) {
+        console.error(
+          `agent credentials kept in ${agentTemp}; delete it when done.`,
+        );
       }
+    } else {
+      if (temp) rmSync(temp, { recursive: true, force: true });
+      if (agentTemp) rmSync(agentTemp, { recursive: true, force: true });
     }
   }
 }

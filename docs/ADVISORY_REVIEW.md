@@ -44,22 +44,35 @@ Prerequisites:
   `AWS_REGION`, IAM keys, ECS/IRSA, or `AWS_BEARER_TOKEN_BEDROCK`). The runner
   copies `auth.json` and `models.json` from `~/.pi/agent` (or
   `PI_CODING_AGENT_DIR`) into a private temporary directory and never prints
-  them. It preserves the developer's provider configuration and applies the
+  them. The auth copy is separate from the prompt-visible diff/base directory,
+  and known credential values from it are added to the output scrubber. It
+  preserves the developer's provider configuration and applies the
   same Ergo model identity and pricing as CI. Local runs allow 32,768 output
   tokens so Ergo can finish reasoning on developer Pi versions; the CI workflow
   keeps its 8,192-token cap.
 
+The local runner cannot create CI's separate-UID sandbox without sudo. Pi runs
+with the developer's permissions, so review only checkouts and files you trust.
+The runner limits Pi to read/search tools, gives it a temporary snapshot of
+tracked working-tree files instead of the live checkout, and rejects output
+that contains known credential material.
+
 The reviewer runs with the same vendored Ponytail prompt, review contract,
 `us.amazon.ergo-1.0` model, thinking setting and `read,grep,find,ls` allowlist
-as CI. It receives a temporary base checkout and a bounded diff; the working
-tree is read-only review input. The runner uses the same output parser,
-sanitizer and cost calculation as the PR path. It prints diagnostics and cost
-to stderr, and the review itself to stdout.
+as CI. It receives a temporary base checkout, a temporary snapshot of tracked
+working-tree files, and a bounded diff; the live checkout is not the reviewer's
+working directory, and untracked files are not visible to it. The runner uses
+the same output parser, sanitizer and cost calculation as the PR path. It
+prints diagnostics and cost to stderr, and the review itself to stdout.
 
 A successful review exits 0 whether or not it has findings: it is advisory.
 Missing Node, Git, Pi, a bad base, an empty diff, authentication failures,
 timeouts and invalid reviewer output exit nonzero and say that no review was
 produced. Those messages are setup/infrastructure failures, not code findings.
+
+For debugging, `KEEP_REVIEW_TEMP=1 make review` keeps the temporary review
+files and the separate auth copy and prints their paths. Both contain
+sensitive data; delete them when done.
 
 ## What runs
 
