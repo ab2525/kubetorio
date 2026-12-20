@@ -3,6 +3,7 @@ module github.com/ab2525/kubetorio/bridge
 go 1.21
 
 require (
+	go.etcd.io/bbolt v1.3.8
 	gopkg.in/yaml.v3 v3.0.1
 	k8s.io/api v0.27.4
 	k8s.io/apimachinery v0.27.4
