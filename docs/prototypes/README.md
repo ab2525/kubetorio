@@ -63,6 +63,19 @@ output. The native working animation needs no per-tick Lua. Later phases set
 `disabled_by_script`, which freezes both the animation and
 `crafting_progress`; the prototype test checks both behaviours.
 
+## Visual quick-reference
+
+Start with the [five-page visual vocabulary PDF](../visual-vocabulary/kubetorio-visual-quick-reference.pdf)
+when you need to read the M1 three-district fixture: district/hazard border,
+Node Yard, workload header versus repeated pods, service hub, endpoint
+inserters, feed/belt cue, warehouse objects and the fixture's basic badge
+meanings. Page 5 is a closed-book self-check for a later KUB-43 retest.
+
+The editable source, repository-local evidence images and regeneration notes
+are in [visual-vocabulary/](../visual-vocabulary/). Regenerate with
+`make visual-guide` (Python 3 + Pillow). The guide is learning material, not
+an M1 gate sign-off.
+
 ## Warehouse strip
 
 ![ConfigMap chest, Secret chest and PVC tank](logistics.png)

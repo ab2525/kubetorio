@@ -18,7 +18,7 @@ GAME_PASSWORD ?= kubetorio
 KIND_CLUSTER ?= kubetorio
 BASE ?= main
 
-.PHONY: build test lint fmt mod-zip image dev e2e protocol-docs review
+.PHONY: build test lint fmt mod-zip image dev e2e protocol-docs review visual-guide
 
 build:
 	cd $(BRIDGE_DIR) && $(GO) build -o bin/kubetorio ./cmd/kubetorio
@@ -35,6 +35,11 @@ fmt:
 
 protocol-docs:
 	cd $(BRIDGE_DIR) && $(GO) generate ./internal/protocol
+
+visual-guide:
+	@command -v python3 >/dev/null 2>&1 || { echo "python3 is required for make visual-guide"; exit 1; }
+	@python3 -c 'from PIL import Image; Image.Resampling' 2>/dev/null || { echo "Pillow >= 9.1 is required: python3 -m pip install Pillow"; exit 1; }
+	python3 docs/visual-vocabulary/build.py
 
 review:
 	@command -v git >/dev/null 2>&1 || { echo "git is required for make review"; exit 1; }
