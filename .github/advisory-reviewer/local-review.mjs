@@ -29,6 +29,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   buildPiArgs,
   buildReviewPrompt,
+  LOCAL_MAX_STDOUT_BYTES,
   LOCAL_MODEL_MAX_OUTPUT_TOKENS,
   LOCAL_REVIEW_TIMEOUT_MS,
   MAX_DIFF_BYTES,
@@ -404,7 +405,7 @@ function killChild(child, signal = "SIGKILL") {
   }
 }
 
-function runPiProcess({ command, args, cwd, env, timeoutMs, onChild }) {
+function runPiProcess({ command, args, cwd, env, timeoutMs, maxStdoutBytes, onChild }) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(command, args, {
       cwd,
@@ -427,7 +428,7 @@ function runPiProcess({ command, args, cwd, env, timeoutMs, onChild }) {
 
     child.stdout.on("data", (chunk) => {
       stdoutBytes += chunk.length;
-      if (stdoutBytes > MAX_STDOUT_BYTES) {
+      if (stdoutBytes > maxStdoutBytes) {
         overflow = true;
         killChild(child);
         return;
@@ -597,6 +598,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         cwd: headDir,
         env,
         timeoutMs: LOCAL_REVIEW_TIMEOUT_MS,
+        maxStdoutBytes: LOCAL_MAX_STDOUT_BYTES,
         onChild: (child) => {
           activeChild = child;
         },

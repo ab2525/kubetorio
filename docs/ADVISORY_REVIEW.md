@@ -47,8 +47,9 @@ Prerequisites:
   them. The auth copy is a regular private file in a directory separate from
   the prompt-visible diff/base directory, and known credential values from it
   are added to the output scrubber. It preserves the developer's provider
-  configuration and applies the same Ergo model identity, output cap and
-  pricing as CI.
+  configuration and applies the same Ergo model identity and pricing as CI.
+  Local runs allow 32,768 output tokens and a 32 MiB JSON stream so large
+  diffs can finish; the CI workflow keeps its 8,192-token and 8 MiB limits.
 
 The local runner cannot create CI's separate-UID sandbox without sudo. Pi runs
 with the developer's permissions, so review only checkouts and files you trust.
