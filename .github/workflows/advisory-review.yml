@@ -1,0 +1,142 @@
+name: Advisory review
+
+# pull_request_target is deliberate. The workflow and every helper it executes
+# come from the base branch. The PR head is only checked out as data for the
+# unprivileged reviewer; no PR-controlled script is run.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+concurrency:
+  group: advisory-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    name: Advisory Ergo/Ponytail review
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    steps:
+      - name: Check out trusted workflow files and base code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Check out PR head as review data
+        if: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN != '' }}
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          path: head
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+
+      - name: Install pinned Pi runtime
+        if: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN != '' }}
+        working-directory: trusted/.github/advisory-reviewer
+        run: npm ci --ignore-scripts --no-audit --no-fund
+
+      - name: Test reviewer helpers
+        if: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN != '' }}
+        continue-on-error: true
+        working-directory: trusted/.github/advisory-reviewer
+        run: npm test
+
+      - name: Download PR diff
+        if: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN != '' }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/advisory-review-input"
+          gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
+            > "$RUNNER_TEMP/advisory-review-input/pr.diff"
+
+      - name: Authenticate to AWS with GitHub OIDC
+        id: aws
+        if: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN != '' }}
+        continue-on-error: true
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN }}
+          role-session-name: kubetorio-review-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          aws-region: ${{ vars.KUBETORIO_BEDROCK_REVIEW_REGION || 'us-east-1' }}
+          audience: sts.amazonaws.com
+
+      - name: Run advisory review
+        if: always()
+        env:
+          REVIEW_ROLE_ARN: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN }}
+          REVIEW_HEAD_DIR: ${{ github.workspace }}/head
+          REVIEW_BASE_DIR: ${{ github.workspace }}/trusted
+          REVIEW_DIFF_FILE: ${{ runner.temp }}/advisory-review-input/pr.diff
+          REVIEW_AWS_REGION: ${{ vars.KUBETORIO_BEDROCK_REVIEW_REGION || 'us-east-1' }}
+          REVIEW_OUTPUT_DIR: ${{ runner.temp }}/advisory-review-result
+        run: node "${{ github.workspace }}/trusted/.github/advisory-reviewer/run-review.mjs"
+
+      - name: Upload bounded review result
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: advisory-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/advisory-review-result/result.json
+          if-no-files-found: ignore
+          retention-days: 1
+
+  publish:
+    name: Post advisory review comment
+    needs: review
+    if: ${{ always() && needs.review.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+    steps:
+      - name: Check out trusted publisher
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        env:
+          GIT_DEFAULT_HASH: sha256
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: trusted
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Download bounded review result
+        id: download
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: advisory-review-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/advisory-review-result
+
+      - name: Create or update the advisory review comment
+        if: always()
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          REVIEW_RESULT_FILE: ${{ runner.temp }}/advisory-review-result/result.json
+        run: node "${{ github.workspace }}/trusted/.github/advisory-reviewer/publish-review.mjs"
