@@ -1,8 +1,7 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   accessSync,
-  chmodSync,
   constants as fsConstants,
   cpSync,
   existsSync,
@@ -10,18 +9,29 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { delimiter, dirname, join, resolve } from "node:path";
+import {
+  delimiter,
+  dirname,
+  isAbsolute,
+  join,
+  relative,
+  resolve,
+  sep,
+} from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   buildPiArgs,
   buildReviewPrompt,
   LOCAL_MODEL_MAX_OUTPUT_TOKENS,
   MAX_DIFF_BYTES,
+  MAX_STDOUT_BYTES,
   MODEL,
   PI_VERSION,
   PINNED_PI_CLI,
@@ -124,10 +134,10 @@ export function copyTrackedWorktree(root, destination) {
   }
 
   mkdirSync(destination, { recursive: true, mode: 0o700 });
-  for (const relative of result.stdout.split("\0")) {
-    if (!relative) continue;
-    const source = join(root, relative);
-    const target = join(destination, relative);
+  for (const relativeName of result.stdout.split("\0")) {
+    if (!relativeName) continue;
+    const source = join(root, relativeName);
+    const target = join(destination, relativeName);
     let stat;
     try {
       stat = lstatSync(source);
@@ -137,7 +147,27 @@ export function copyTrackedWorktree(root, destination) {
     }
     if (!stat.isFile() && !stat.isSymbolicLink()) continue; // e.g. submodule
     mkdirSync(dirname(target), { recursive: true, mode: 0o700 });
-    cpSync(source, target, { dereference: false, force: true });
+    if (stat.isSymbolicLink()) {
+      const link = readlinkSync(source);
+      if (isAbsolute(link)) continue;
+      const resolvedTarget = resolve(dirname(source), link);
+      const rel = relative(root, resolvedTarget);
+      if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue;
+      try {
+        symlinkSync(link, target);
+      } catch {
+        // Windows may not permit symlinks; copy a regular in-tree target.
+        try {
+          if (statSync(source).isFile()) {
+            cpSync(source, target, { dereference: true, force: true });
+          }
+        } catch {
+          // The snapshot simply omits a link it cannot reproduce safely.
+        }
+      }
+      continue;
+    }
+    cpSync(source, target, { force: true });
   }
 }
 
@@ -288,7 +318,7 @@ function defaultAgentDir() {
   return join(homedir(), ".pi", "agent");
 }
 
-function prepareAgentDir(temp, env) {
+export function prepareAgentDir(temp, env) {
   const sourceAgent = env.PI_CODING_AGENT_DIR?.trim()
     ? resolve(env.PI_CODING_AGENT_DIR)
     : defaultAgentDir();
@@ -298,8 +328,9 @@ function prepareAgentDir(temp, env) {
   const authSource = join(sourceAgent, "auth.json");
   const authDestination = join(agentDir, "auth.json");
   if (existsSync(authSource)) {
-    cpSync(authSource, authDestination);
-    chmodSync(authDestination, 0o600);
+    // Read through a dotfile symlink and write a regular file. cpSync would
+    // preserve the link and chmodSync would then change the real target.
+    writeFileSync(authDestination, readFileSync(authSource), { mode: 0o600 });
   }
 
   const modelsSource = join(sourceAgent, "models.json");
@@ -359,6 +390,66 @@ function redact(text, secrets) {
   return safe.slice(-3000);
 }
 
+function killChild(child, signal = "SIGKILL") {
+  if (!child?.pid) return;
+  try {
+    if (process.platform === "win32") child.kill(signal);
+    else process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      // Already gone.
+    }
+  }
+}
+
+function runPiProcess({ command, args, cwd, env, timeoutMs, onChild }) {
+  return new Promise((resolvePromise, reject) => {
+    const child = spawn(command, args, {
+      cwd,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+      detached: process.platform !== "win32",
+    });
+    onChild?.(child);
+
+    let stdout = "";
+    let stdoutBytes = 0;
+    let stderr = "";
+    let timedOut = false;
+    let overflow = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killChild(child, "SIGTERM");
+      setTimeout(() => killChild(child, "SIGKILL"), 5000).unref();
+    }, timeoutMs);
+
+    child.stdout.on("data", (chunk) => {
+      stdoutBytes += chunk.length;
+      if (stdoutBytes > MAX_STDOUT_BYTES) {
+        overflow = true;
+        killChild(child);
+        return;
+      }
+      stdout += chunk.toString();
+    });
+    child.stderr.on("data", (chunk) => {
+      if (stderr.length < 65_536) stderr += chunk.toString();
+    });
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      onChild?.(null);
+      reject(error);
+    });
+    child.on("close", (code, signal) => {
+      clearTimeout(timer);
+      onChild?.(null);
+      resolvePromise({ code, signal, stdout, stderr, timedOut, overflow });
+    });
+  });
+}
+
 function checkNodeVersion() {
   const [major, minor] = process.versions.node.split(".").map(Number);
   if (major < 22 || (major === 22 && minor < 19)) {
@@ -380,9 +471,29 @@ function authHint(env) {
   ].join("\n");
 }
 
-export function main(argv = process.argv.slice(2), env = process.env) {
+export async function main(argv = process.argv.slice(2), env = process.env) {
   let temp;
   let agentTemp;
+  let activeChild;
+  const cleanup = () => {
+    try {
+      if (temp) rmSync(temp, { recursive: true, force: true });
+      if (agentTemp) rmSync(agentTemp, { recursive: true, force: true });
+    } catch {
+      // Best effort; the OS temp directory is private to this user.
+    }
+  };
+  const signalNumbers = { SIGINT: 2, SIGTERM: 15, SIGHUP: 1 };
+  const signalHandlers = Object.entries(signalNumbers).map(([signal, number]) => {
+    const handler = () => {
+      if (activeChild) killChild(activeChild);
+      cleanup();
+      process.exit(128 + number);
+    };
+    process.on(signal, handler);
+    return [signal, handler];
+  });
+
   try {
     const { base, help } = parseArgs(argv);
     if (help) {
@@ -458,6 +569,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
       diffFile,
       diffTruncated,
       local: true,
+      untrackedCount,
     });
     const args = buildPiArgs({ agentDir, prompt });
     const secrets = secretValues(env, credentialSecrets);
@@ -477,37 +589,43 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     console.error("running local review (this can take a few minutes)...\n");
 
     const started = Date.now();
-    const run = spawnSync(runtime.command, [...runtime.args, ...args], {
-      cwd: headDir,
-      env,
-      encoding: "utf8",
-      timeout: REVIEW_TIMEOUT_MS,
-      maxBuffer: 16 * 1024 * 1024,
-    });
-    const durationMs = Date.now() - started;
-
-    if (run.error) {
-      if (run.error.code === "ETIMEDOUT") {
-        throw new ReviewSetupError(
-          `Pi review timed out after ${REVIEW_TIMEOUT_MS / 60_000} minutes`,
-          "No review was produced. Re-run with a smaller diff or a larger timeout in review-config.mjs.",
-        );
-      }
-      if (run.error.code === "ENOBUFS") {
-        throw new ReviewSetupError(
-          "Pi produced more output than the local runner allows",
-          "No review was printed. Inspect the change for unusually large generated files.",
-        );
-      }
+    let run;
+    try {
+      run = await runPiProcess({
+        command: runtime.command,
+        args: [...runtime.args, ...args],
+        cwd: headDir,
+        env,
+        timeoutMs: REVIEW_TIMEOUT_MS,
+        onChild: (child) => {
+          activeChild = child;
+        },
+      });
+    } catch (error) {
       throw new ReviewSetupError(
-        `Pi runtime could not be started: ${run.error.message}`,
+        `Pi runtime could not be started: ${error instanceof Error ? error.message : String(error)}`,
         authHint(env),
       );
     }
-    if (run.status !== 0) {
-      const detail = redact(run.stderr || run.stdout, secrets);
+    const durationMs = Date.now() - started;
+
+    if (run.timedOut) {
       throw new ReviewSetupError(
-        `Pi exited with status ${run.status}; no review was produced`,
+        `Pi review timed out after ${REVIEW_TIMEOUT_MS / 60_000} minutes`,
+        "No review was produced. Re-run with a smaller diff or a larger timeout in review-config.mjs.",
+      );
+    }
+    if (run.overflow) {
+      throw new ReviewSetupError(
+        "Pi produced more output than the local runner allows",
+        "No review was printed. Inspect the change for unusually large generated files.",
+      );
+    }
+    if (run.code !== 0) {
+      const detail = redact(run.stderr || run.stdout, secrets);
+      const status = run.code === null ? `signal ${run.signal}` : `status ${run.code}`;
+      throw new ReviewSetupError(
+        `Pi exited with ${status}; no review was produced`,
         `${detail ? `${detail}\n\n` : ""}${authHint(env)}`,
       );
     }
@@ -551,6 +669,9 @@ export function main(argv = process.argv.slice(2), env = process.env) {
     console.error("This is a local review setup/infrastructure failure, not a code finding.");
     return 1;
   } finally {
+    for (const [signal, handler] of signalHandlers) {
+      process.off(signal, handler);
+    }
     const keep = env.KEEP_REVIEW_TEMP === "1";
     if (keep) {
       if (temp) console.error(`review files kept in ${temp}.`);
@@ -560,8 +681,7 @@ export function main(argv = process.argv.slice(2), env = process.env) {
         );
       }
     } else {
-      if (temp) rmSync(temp, { recursive: true, force: true });
-      if (agentTemp) rmSync(agentTemp, { recursive: true, force: true });
+      cleanup();
     }
   }
 }
@@ -569,5 +689,5 @@ export function main(argv = process.argv.slice(2), env = process.env) {
 const invokedDirectly = process.argv[1] &&
   pathToFileURL(resolve(process.argv[1])).href === import.meta.url;
 if (invokedDirectly) {
-  process.exitCode = main();
+  process.exitCode = await main();
 }

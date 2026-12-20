@@ -44,18 +44,20 @@ Prerequisites:
   `AWS_REGION`, IAM keys, ECS/IRSA, or `AWS_BEARER_TOKEN_BEDROCK`). The runner
   copies `auth.json` and `models.json` from `~/.pi/agent` (or
   `PI_CODING_AGENT_DIR`) into a private temporary directory and never prints
-  them. The auth copy is separate from the prompt-visible diff/base directory,
-  and known credential values from it are added to the output scrubber. It
-  preserves the developer's provider configuration and applies the
-  same Ergo model identity and pricing as CI. Local runs allow 65,536 output
-  tokens so Ergo can finish reasoning on developer Pi versions; the CI workflow
-  keeps its 8,192-token cap.
+  them. The auth copy is a regular private file in a directory separate from
+  the prompt-visible diff/base directory, and known credential values from it
+  are added to the output scrubber. It preserves the developer's provider
+  configuration and applies the same Ergo model identity and pricing as CI.
+  Local runs allow 65,536 output tokens so Ergo can finish reasoning on
+  developer Pi versions; the CI workflow keeps its 8,192-token cap.
 
 The local runner cannot create CI's separate-UID sandbox without sudo. Pi runs
 with the developer's permissions, so review only checkouts and files you trust.
 The runner limits Pi to read/search tools, gives it a temporary snapshot of
-tracked working-tree files instead of the live checkout, and rejects output
-that contains known credential material.
+tracked working-tree files instead of the live checkout, keeps relative
+symlinks inside that snapshot, and rejects output that contains known
+credential material. SIGINT and SIGTERM kill the reviewer and remove both
+temporary directories.
 
 The reviewer runs with the same vendored Ponytail prompt, review contract,
 `us.amazon.ergo-1.0` model, thinking setting and `read,grep,find,ls` allowlist

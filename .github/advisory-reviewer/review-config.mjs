@@ -102,6 +102,7 @@ export function buildReviewPrompt({
   diffFile,
   diffTruncated,
   local = false,
+  untrackedCount = 0,
 }) {
   return [
     local
@@ -109,7 +110,12 @@ export function buildReviewPrompt({
       : `Review the pull request in ${headDir}.`,
     `The unified ${local ? "local " : "PR "}diff is ${diffFile}.`,
     ...(local
-      ? ["The diff is ordered in layers: branch commits, staged changes, then unstaged working-tree changes."]
+      ? [
+          "The diff is ordered in layers: branch commits, staged changes, then unstaged working-tree changes.",
+          untrackedCount > 0
+            ? `${untrackedCount} untracked file(s) are excluded from the diff and the head snapshot. Their absence is intentional; do not report it as a defect.`
+            : "Untracked files are excluded from the diff and the head snapshot; do not report their absence as a defect.",
+        ]
       : []),
     `The pre-change base checkout is ${baseDir}.`,
     local

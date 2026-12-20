@@ -1,10 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
+  chmodSync,
+  existsSync,
+  lstatSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   rmSync,
+  statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -24,6 +30,7 @@ import {
   countUntracked,
   copyTrackedWorktree,
   parseArgs,
+  prepareAgentDir,
   resolveBase,
   resolvePiRuntime,
   ReviewSetupError,
@@ -98,10 +105,12 @@ test("shared prompt names the same diff, base and contract in both modes", () =>
     diffFile: "/tmp/local.diff",
     diffTruncated: true,
     local: true,
+    untrackedCount: 2,
   });
   assert.match(local, /^Review the local working-tree change in \/work/);
   assert.match(local, /The unified local diff is \/tmp\/local\.diff/);
   assert.match(local, /ordered in layers: branch commits, staged changes/);
+  assert.match(local, /2 untracked file\(s\) are excluded/);
   assert.match(local, /truncated at 256 KiB/);
   assert.match(local, /Follow the review contract exactly\./);
 });
@@ -162,6 +171,29 @@ test("review snapshot copies tracked edits but not untracked files", () => {
     git("add", "-N", "untracked.txt");
     copyTrackedWorktree(dir, snapshot);
     assert.equal(readFileSync(join(snapshot, "untracked.txt"), "utf8"), "not reviewed\n");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(snapshot, { recursive: true, force: true });
+  }
+});
+
+test("review snapshot preserves safe symlinks and omits escaping ones", { skip: process.platform === "win32" }, () => {
+  const { dir, git } = makeRepo();
+  const snapshot = tempDir("kubetorio-local-review-symlink-");
+  try {
+    symlinkSync("tracked.txt", join(dir, "alias.txt"));
+    symlinkSync("/etc/passwd", join(dir, "absolute.txt"));
+    symlinkSync("../../outside.txt", join(dir, "escape.txt"));
+    git("add", ".");
+    copyTrackedWorktree(dir, snapshot);
+
+    assert.equal(lstatSync(join(snapshot, "alias.txt")).isSymbolicLink(), true);
+    assert.equal(readlinkSync(join(snapshot, "alias.txt")), "tracked.txt");
+    assert.equal(existsSync(join(snapshot, "absolute.txt")), false);
+    assert.equal(existsSync(join(snapshot, "escape.txt")), false);
+
+    writeFileSync(join(dir, "tracked.txt"), "live edit\n");
+    assert.equal(readFileSync(join(snapshot, "alias.txt"), "utf8"), "one\n");
   } finally {
     rmSync(dir, { recursive: true, force: true });
     rmSync(snapshot, { recursive: true, force: true });
@@ -251,6 +283,103 @@ test("resolvePiRuntime fails clearly for a bad PI_CLI", () => {
     () => resolvePiRuntime({ PI_CLI: "/definitely/not/a/pi/cli.js", PATH: "" }),
     /PI_CLI does not exist/,
   );
+});
+
+test("agent auth copy is a regular file and leaves a symlinked source alone", { skip: process.platform === "win32" }, () => {
+  const source = tempDir("kubetorio-agent-source-");
+  const targetDir = tempDir("kubetorio-agent-target-");
+  const temp = tempDir("kubetorio-agent-copy-");
+  try {
+    const realAuth = join(targetDir, "auth.json");
+    writeFileSync(realAuth, JSON.stringify({
+      "amazon-bedrock": { type: "api_key", key: "super-secret-key-value" },
+    }), { mode: 0o644 });
+    chmodSync(realAuth, 0o644);
+    symlinkSync(realAuth, join(source, "auth.json"));
+
+    const { agentDir, secrets } = prepareAgentDir(temp, {
+      PI_CODING_AGENT_DIR: source,
+    });
+    const copied = join(agentDir, "auth.json");
+    assert.equal(lstatSync(copied).isSymbolicLink(), false);
+    assert.equal(readFileSync(copied, "utf8"), readFileSync(realAuth, "utf8"));
+    assert.equal(statSync(realAuth).mode & 0o777, 0o644);
+    assert.ok(secrets.includes("super-secret-key-value"));
+  } finally {
+    rmSync(source, { recursive: true, force: true });
+    rmSync(targetDir, { recursive: true, force: true });
+    rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("signal cleanup removes review and credential temp directories", {
+  skip: process.platform === "win32",
+  timeout: 20_000,
+}, async () => {
+  const { dir } = makeRepo();
+  const agentSource = tempDir("kubetorio-local-review-agent-source-");
+  const out = tempDir("kubetorio-local-review-signal-");
+  const stateFile = join(out, "state.json");
+  const fakePi = join(out, "fake-pi.mjs");
+  writeFileSync(fakePi, `
+import { writeFileSync } from "node:fs";
+import { dirname } from "node:path";
+const agentDir = process.argv[process.argv.indexOf("--agent-dir") + 1];
+const prompt = process.argv[process.argv.length - 1];
+const line = prompt.split("\\n").find((entry) => entry.startsWith("The unified local diff is "));
+const diffFile = line.slice("The unified local diff is ".length).replace(/\\.$/, "");
+writeFileSync(process.env.FAKE_PI_STATE, JSON.stringify({
+  agentDir,
+  reviewTemp: dirname(diffFile),
+}));
+setTimeout(() => {}, 60_000);
+`);
+  writeFileSync(join(dir, "tracked.txt"), "two\n");
+
+  const child = spawn(process.execPath, [localReview, "--base", "HEAD"], {
+    cwd: dir,
+    env: {
+      ...process.env,
+      PI_CLI: fakePi,
+      PI_CODING_AGENT_DIR: agentSource,
+      FAKE_PI_STATE: stateFile,
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.on("data", (chunk) => {
+    if (stderr.length < 4000) stderr += chunk.toString();
+  });
+
+  try {
+    const started = Date.now();
+    while (!existsSync(stateFile)) {
+      if (child.exitCode !== null || child.signalCode !== null) {
+        throw new Error(`local review exited before the fake Pi started: ${stderr}`);
+      }
+      if (Date.now() - started > 15_000) {
+        throw new Error(`fake Pi did not start: ${stderr}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    const state = JSON.parse(readFileSync(stateFile, "utf8"));
+    assert.ok(existsSync(state.agentDir));
+    assert.ok(existsSync(state.reviewTemp));
+
+    const exited = new Promise((resolve) => {
+      child.on("exit", (code, signal) => resolve({ code, signal }));
+    });
+    child.kill("SIGTERM");
+    const result = await exited;
+    assert.equal(result.code, 143);
+    assert.equal(existsSync(state.agentDir), false);
+    assert.equal(existsSync(state.reviewTemp), false);
+  } finally {
+    child.kill("SIGKILL");
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(agentSource, { recursive: true, force: true });
+    rmSync(out, { recursive: true, force: true });
+  }
 });
 
 test("local review prints a valid review and treats auth failure as infrastructure", () => {
