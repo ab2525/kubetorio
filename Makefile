@@ -6,6 +6,7 @@ GO ?= go
 export CGO_ENABLED := 0
 BRIDGE_DIR := bridge
 MOD_DIR := mod/kubetorio
+REVIEW_DIR := .github/advisory-reviewer
 DIST_DIR := dist
 MOD_NAME := kubetorio
 MOD_VERSION := $(shell awk -F'"' '/"version"[[:space:]]*:/ {print $$4; exit}' $(MOD_DIR)/info.json)
@@ -15,8 +16,9 @@ FACTORIO_IMAGE ?= kubetorio-factorio:dev
 RCON_PASSWORD ?= kubetorio
 GAME_PASSWORD ?= kubetorio
 KIND_CLUSTER ?= kubetorio
+BASE ?= main
 
-.PHONY: build test lint fmt mod-zip image dev e2e protocol-docs
+.PHONY: build test lint fmt mod-zip image dev e2e protocol-docs review
 
 build:
 	cd $(BRIDGE_DIR) && $(GO) build -o bin/kubetorio ./cmd/kubetorio
@@ -33,6 +35,11 @@ fmt:
 
 protocol-docs:
 	cd $(BRIDGE_DIR) && $(GO) generate ./internal/protocol
+
+review:
+	@command -v git >/dev/null 2>&1 || { echo "git is required for make review"; exit 1; }
+	@command -v node >/dev/null 2>&1 || { echo "node >= 22.19.0 is required for make review"; exit 1; }
+	@node $(REVIEW_DIR)/local-review.mjs --base "$(BASE)"
 
 mod-zip:
 	@mkdir -p $(DIST_DIR)
