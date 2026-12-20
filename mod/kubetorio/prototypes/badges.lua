@@ -16,6 +16,7 @@ local badges = {
   ["kt-badge-disconnected"] = "__base__/graphics/icons/signal/signal-no-entry.png",
   ["kt-badge-container"] = "__base__/graphics/icons/signal/signal-stack-size.png",
   ["kt-badge-oom"] = "__base__/graphics/icons/signal/signal-skull.png",
+  ["kt-badge-new-revision"] = "__base__/graphics/icons/signal/signal-star.png",
 }
 
 local sprites = {}

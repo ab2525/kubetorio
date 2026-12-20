@@ -271,7 +271,10 @@ func renderPod(ctx string, placement layout.PodPlacement, index *modelIndex) (pr
 		label += " @ " + node
 	}
 	tier := podTier(pod)
-	badges := make([]string, 0, 1)
+	newRevision := index.isNewRevision(pod)
+	status, stateBadges := podAppearance(pod, newRevision)
+	badges := make([]string, 0, len(stateBadges)+1)
+	badges = append(badges, stateBadges...)
 	if count := len(pod.Spec.Containers); count > 1 {
 		badges = append(badges, containerBadge(count))
 	}
@@ -291,11 +294,6 @@ func renderPod(ctx string, placement layout.PodPlacement, index *modelIndex) (pr
 	if node != "" {
 		tags["node"] = node
 	}
-	phase := string(pod.Status.Phase)
-	if phase == "" {
-		phase = "Unknown"
-	}
-
 	return protocol.EntUpsert{
 		Ctx:    ctx,
 		Key:    keyFor(model.KindPod, uid, pod.Namespace, name),
@@ -303,7 +301,7 @@ func renderPod(ctx string, placement layout.PodPlacement, index *modelIndex) (pr
 		Pos:    protocol.Position{X: placement.Pos.X, Y: placement.Pos.Y},
 		Dir:    0,
 		Label:  label,
-		Status: strings.ToLower(phase),
+		Status: status,
 		Badges: badges,
 		Tags:   tags,
 	}, true, nil

@@ -132,8 +132,45 @@ commands.add_command("kt-oracle-entity-destroy", "Destroy a tracked entity to ex
     if record == nil or record.entity == nil or not record.entity.valid then
       error("tracked entity is missing")
     end
+    local appearance = record.appearance
+    local fire = appearance ~= nil and appearance.fire_entity or nil
+    local ghost = appearance ~= nil and appearance.ghost_entity or nil
     record.entity.destroy()
-    rcon.print(helpers.table_to_json({ ok = true }))
+    rcon.print(helpers.table_to_json({
+      ok = true,
+      appearance_cleared = record.appearance == nil,
+      fire_valid = fire ~= nil and fire.valid,
+      ghost_valid = ghost ~= nil and ghost.valid,
+    }))
+  end)
+  if not ok then
+    rcon.print(helpers.table_to_json({ ok = false, error = tostring(err) }))
+  end
+end)
+
+
+commands.add_command("kt-oracle-cosmetic-count", "Count cosmetic effect entities near a position", function(event)
+  if event.player_index ~= nil then
+    return
+  end
+  local ok, err = pcall(function()
+    local data = helpers.json_to_table(event.parameter or "")
+    if type(data) ~= "table" then
+      error("payload is not valid JSON")
+    end
+    local surface = game.surfaces["kt:" .. tostring(data.ctx)]
+    if surface == nil then
+      error("context surface is missing")
+    end
+    local x = tonumber(data.x) or 0
+    local y = tonumber(data.y) or 0
+    local radius = tonumber(data.radius) or 2
+    local area = { { x - radius, y - radius }, { x + radius, y + radius } }
+    rcon.print(helpers.table_to_json({
+      ok = true,
+      fire = surface.count_entities_filtered({ name = "kt-cosmetic-fire", area = area }),
+      ghosts = surface.count_entities_filtered({ name = "entity-ghost", area = area }),
+    }))
   end)
   if not ok then
     rcon.print(helpers.table_to_json({ ok = false, error = tostring(err) }))

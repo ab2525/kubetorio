@@ -44,6 +44,47 @@ keeps the implementation-level answers beside the code.
   gating, startup/error resync generations, trailing and per-entity
   debounce, status cancellation, structural upserts, and model→layout→render
   scale-up/removal stability.
+## 2026-12-20 — KUB-49: pod appearance and rollout tint
+
+- **State mapping.** `internal/render/appearance.go` turns each spec 4.3 pod
+  state into a phase-level `status` and semantic badges. Running ready keeps
+  the native assembling-machine working animation; running-not-ready adds
+  `not-ready`; pending unscheduled adds `pending` (ghost tint); pending
+  pulling/creating adds `waiting`; pull failures add `image-error`;
+  `CrashLoopBackOff` adds `crash-loop`, `restarts-<n>` and the fire effect;
+  `OOMKilled` adds `oom` and the restart count; terminating is a distinct
+  `terminating` status/badge; Succeeded and Failed add their matching badges.
+  Container counts remain a separate `containers-<n>` badge.
+- **OOM is one-off.** The bridge keeps the `oom` badge while the current or
+  last terminated container state is OOMKilled, so the observation survives
+  polling. The mod keys the explosion off the restart count and fires it once
+  per count; later identical upserts leave the scene untouched. The pod's
+  current phase decides the steady appearance, so a running pod that survived
+  OOM keeps its working animation after the explosion.
+- **Rollout tint.** `model.Pod.IsNewRevision` is combined with the revisions
+  actually present on pods: a tint requires old and new revisions to coexist.
+  A scale-up or an unready pod within one revision is not a rollout, and a
+  settled workload is not left tinted. The wire marker is the semantic
+  `new-revision` badge; the mod renders it as a translucent cyan wash. Tinting
+  is deliberately a badge rather than a new protocol field so `ent.status` can
+  turn it on and off without a geometry update.
+- **Mod visuals and oracle.** `mod/kubetorio/control.lua` applies the
+  appearance: `disabled_by_script` freezes non-working machines, ghost
+  prototypes and translucent overlays render pending/rollout states, badge
+  sprites and restart-count text float above the pod, a cosmetic fire marks
+  crash loops, OOM creates a one-off `big-explosion`, terminating uses a
+  render-only deconstruction mark (never a real order, so construction robots
+  cannot remove the pod), and Succeeded/Failed get a dark overlay. Every
+  entity's `/kt-dump` record now carries an `appearance` object (mode,
+  working/ghost/tinted/deconstructing/fire/explosion flags, explosion and
+  restart counts, badge sprites, native entity status and render ids), so
+  headless tests can assert the rendered treatment. Existing render-object
+  ids stay out of oracle equality; a fixture may still assert them directly.
+- **Tests/docs.** Table tests cover every state and rollout boundary. The
+  headless KUB-49 test applies each status and checks the `/kt-dump`
+  appearance, including idempotence of the one-off explosion. The prototype
+  catalog and `kt-prototypes.sh` include `kt-badge-new-revision` and the
+  non-damaging `kt-cosmetic-fire` prototype.
 
 ## 2026-12-20 — KUB-48: desired world rendering
 
