@@ -12,6 +12,7 @@ import { promisify } from "node:util";
 import {
   buildPiArgs,
   buildReviewPrompt,
+  MAX_REVIEW_CHUNKS,
   MAX_STDOUT_BYTES,
   MODEL,
   PI_VERSION,
@@ -19,16 +20,21 @@ import {
   PONYTAIL_PROMPT_FILE,
   PONYTAIL_VERSION,
   pinnedModelConfig,
-  prepareDiff,
+  prepareDiffChunks,
   REVIEW_CONTRACT_FILE,
   REVIEW_TIMEOUT_MS,
   REVIEW_ROOT,
 } from "./review-config.mjs";
 import {
+  authEvidence,
+  classifyParsedFailure,
   estimateCostUsd,
   parsePiJson,
+  piAuthEvidence,
   sanitizeReviewText,
 } from "./review-output.mjs";
+import { aggregateReviewTexts } from "./review-aggregate.mjs";
+import { runChunkSequence } from "./review-run.mjs";
 
 const execFile = promisify(execFileCallback);
 const BROKER_USER = "kt-review-broker";
@@ -244,13 +250,25 @@ function redactForLog(text) {
   return safe.slice(-3000);
 }
 
-function runPi({ home, agentDir, credentialsUri, region, diffFile, headDir, baseDir, diffTruncated }) {
+function runPi({
+  home,
+  agentDir,
+  credentialsUri,
+  region,
+  diffFile,
+  headDir,
+  baseDir,
+  diffTruncated,
+  chunk,
+  timeoutMs,
+}) {
   return new Promise((resolve) => {
     const prompt = buildReviewPrompt({
       headDir,
       baseDir,
       diffFile,
       diffTruncated,
+      chunk,
     });
     const args = [PINNED_PI_CLI, ...buildPiArgs({ agentDir, prompt })];
 
@@ -285,7 +303,7 @@ function runPi({ home, agentDir, credentialsUri, region, diffFile, headDir, base
       timedOut = true;
       killChild(child, "SIGTERM");
       setTimeout(() => killChild(child, "SIGKILL"), 5000).unref();
-    }, REVIEW_TIMEOUT_MS);
+    }, timeoutMs);
 
     child.stdout.on("data", (chunk) => {
       stdoutBytes += chunk.length;
@@ -297,7 +315,7 @@ function runPi({ home, agentDir, credentialsUri, region, diffFile, headDir, base
       stdout += chunk.toString();
     });
     child.stderr.on("data", (chunk) => {
-      if (stderr.length < 65_536) stderr += chunk.toString();
+      stderr = (stderr + chunk.toString()).slice(-65_536);
     });
     child.on("error", (error) => {
       clearTimeout(timer);
@@ -320,10 +338,13 @@ function runPi({ home, agentDir, credentialsUri, region, diffFile, headDir, base
         return;
       }
       if (code !== 0) {
+        const detail = `exit ${code}, signal ${signal || "none"}: ${redactForLog(stderr)}`;
+        const evidence = authEvidence(stderr) || piAuthEvidence(stdout);
         resolve({
           ok: false,
-          status: "model_error",
-          detail: `exit ${code}, signal ${signal || "none"}: ${redactForLog(stderr)}`,
+          status: evidence ? "auth" : "model_error",
+          detail,
+          authEvidence: evidence || undefined,
           durationMs,
         });
         return;
@@ -383,13 +404,15 @@ async function main() {
 
   mkdirSync(publicRoot, { recursive: true, mode: 0o755 });
   const modelDiff = join(publicRoot, "pr.diff");
-  let diffTruncated;
+  let prepared;
   try {
-    diffTruncated = prepareDiff(sourceDiff, modelDiff);
+    prepared = prepareDiffChunks(sourceDiff, modelDiff);
   } catch {
     fail("setup_failed", { detail: "could not prepare pull-request diff" });
     return;
   }
+  const diffTruncated = prepared.hardLimited ||
+    prepared.chunks.some((chunk) => chunk.truncated);
 
   let broker;
   try {
@@ -408,52 +431,138 @@ async function main() {
     ]);
 
     broker = await startBroker(region);
-    const result = await runPi({
-      home: modelHome,
-      agentDir,
-      credentialsUri: broker.uri,
-      region,
-      diffFile: modelDiff,
-      headDir,
-      baseDir,
-      diffTruncated,
+    const reviewStarted = Date.now();
+    const sequence = await runChunkSequence({
+      chunks: prepared.chunks,
+      timeoutMs: REVIEW_TIMEOUT_MS,
+      runChunk: async (chunk, timeoutMs) => {
+        const result = await runPi({
+          home: modelHome,
+          agentDir,
+          credentialsUri: broker.uri,
+          region,
+          diffFile: chunk.file,
+          headDir,
+          baseDir,
+          diffTruncated: chunk.truncated,
+          chunk,
+          timeoutMs,
+        });
+        if (!result.ok) {
+          return {
+            ok: false,
+            status: result.status,
+            detail: result.detail,
+            authEvidence: result.authEvidence,
+            durationMs: result.durationMs,
+          };
+        }
+
+        const parsed = parsePiJson(result.stdout);
+        if (!parsed.ok) {
+          const classified = classifyParsedFailure(parsed, result.stderr);
+          return {
+            ok: false,
+            status: classified.kind,
+            detail: [redactForLog(parsed.detail || ""), result.stderr]
+              .filter(Boolean)
+              .join(": "),
+            authEvidence: classified.evidence || parsed.authEvidence,
+            durationMs: result.durationMs,
+          };
+        }
+
+        const sanitized = sanitizeReviewText(parsed.text, secretValues);
+        if (!sanitized.ok) {
+          return {
+            ok: false,
+            status: sanitized.reason,
+            detail: [redactForLog(sanitized.detail || ""), result.stderr]
+              .filter(Boolean)
+              .join(": "),
+            durationMs: result.durationMs,
+          };
+        }
+
+        return {
+          ok: true,
+          text: sanitized.text,
+          usage: parsed.usage,
+          durationMs: result.durationMs,
+        };
+      },
     });
 
-    if (!result.ok) {
-      fail(result.status, {
-        durationMs: result.durationMs,
-        detail: result.detail,
+    let partialNote = null;
+    if (!sequence.ok) {
+      if (sequence.results.length === 0 || sequence.status === "credential_guard") {
+        fail(sequence.status, {
+          durationMs: sequence.durationMs,
+          detail: sequence.detail,
+          authEvidence: sequence.authEvidence,
+          diffTruncated,
+          hardLimited: prepared.hardLimited,
+          chunk: sequence.chunkIndex + 1,
+          chunkCount: prepared.chunks.length,
+        });
+        return;
+      }
+      partialNote = `chunk ${sequence.chunkIndex + 1} of ${prepared.chunks.length} failed (${sequence.status}); later chunks were not reviewed.`;
+    }
+
+    const reviews = sequence.results.map((result, index) => ({
+      text: result.text,
+      chunk: prepared.chunks[index].index,
+    }));
+    const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 };
+    for (const result of sequence.results) {
+      for (const key of Object.keys(usage)) usage[key] += result.usage[key] || 0;
+    }
+
+    const notes = [];
+    if (partialNote) notes.push(partialNote);
+    if (prepared.hardLimited) {
+      notes.push(
+        `the ${MAX_REVIEW_CHUNKS}-chunk review limit was reached; ${prepared.omittedChunks} later chunk(s)` +
+          `${prepared.omittedFiles.length > 0 ? ` with unreviewed content in ${prepared.omittedFiles.slice(0, 20).join(", ")}` : ""}` +
+          " were not reviewed.",
+      );
+    }
+    const aggregated = aggregateReviewTexts(reviews, {
+      notes,
+      hardLimited: prepared.hardLimited,
+    });
+    if (!aggregated.ok) {
+      fail(aggregated.reason === "output_limit" ? "output_limit" : "malformed", {
+        detail: aggregated.detail,
         diffTruncated,
+        hardLimited: prepared.hardLimited,
       });
       return;
     }
-
-    const parsed = parsePiJson(result.stdout);
-    if (!parsed.ok) {
-      fail(parsed.reason, {
-        durationMs: result.durationMs,
-        detail: [redactForLog(parsed.detail || ""), result.stderr].filter(Boolean).join(": "),
+    const finalReview = sanitizeReviewText(aggregated.text, secretValues);
+    if (!finalReview.ok) {
+      fail(finalReview.reason, {
+        detail: finalReview.detail,
         diffTruncated,
-      });
-      return;
-    }
-
-    const sanitized = sanitizeReviewText(parsed.text, secretValues);
-    if (!sanitized.ok) {
-      fail(sanitized.reason, {
-        durationMs: result.durationMs,
-        detail: [redactForLog(sanitized.detail || ""), result.stderr].filter(Boolean).join(": "),
-        diffTruncated,
+        hardLimited: prepared.hardLimited,
       });
       return;
     }
 
     writeResult("review", "ok", {
-      body: sanitized.text,
-      usage: parsed.usage,
-      estimatedCostUsd: estimateCostUsd(parsed.usage),
-      durationMs: result.durationMs,
+      body: finalReview.text,
+      usage,
+      estimatedCostUsd: estimateCostUsd(usage),
+      durationMs: Date.now() - reviewStarted,
       diffTruncated,
+      hardLimited: prepared.hardLimited,
+      chunkCount: prepared.chunks.length,
+      chunksTotal: prepared.totalChunks,
+      omittedFileCount: prepared.omittedFiles.length,
+      omittedFiles: prepared.omittedFiles.slice(0, 20),
+      partial: partialNote !== null,
+      failedStatus: partialNote ? sequence.status : undefined,
     });
   } catch (error) {
     fail("reviewer_error", {

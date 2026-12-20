@@ -34,20 +34,28 @@ import {
   LOCAL_MODEL_MAX_OUTPUT_TOKENS,
   LOCAL_REVIEW_TIMEOUT_MS,
   MAX_DIFF_BYTES,
+  MAX_REVIEW_CHUNKS,
   MODEL,
   PI_VERSION,
   PINNED_PI_CLI,
   PONYTAIL_PROMPT_FILE,
   PONYTAIL_VERSION,
   prepareDiff,
+  prepareDiffChunks,
   REVIEW_CONTRACT_FILE,
   withPinnedModelConfig,
 } from "./review-config.mjs";
 import {
+  authEvidence,
+  classifyParsedFailure,
   estimateCostUsd,
   parsePiJson,
+  piAuthEvidence,
   sanitizeReviewText,
 } from "./review-output.mjs";
+import { aggregateReviewTexts } from "./review-aggregate.mjs";
+
+export { classifyParsedFailure };
 
 const USAGE = `Usage:
   make review [BASE=<branch-or-commit>]
@@ -57,10 +65,11 @@ BASE defaults to main. The review covers committed, staged and unstaged
 changes to tracked files between BASE and the working tree.`;
 
 export class ReviewSetupError extends Error {
-  constructor(message, hint) {
+  constructor(message, hint, kind = "setup") {
     super(message);
     this.name = "ReviewSetupError";
     this.hint = hint;
+    this.kind = kind;
   }
 }
 
@@ -186,7 +195,7 @@ export function copyTrackedWorktree(root, destination) {
   }
 }
 
-export function writeLocalDiff(root, mergeBase, destination, untrackedCount) {
+function writeRawLocalDiff(root, mergeBase, destination) {
   // A PR contains the branch commits; a local review must also include what is
   // staged and what is still only in the working tree. Keep the layers in that
   // order so the reviewer sees the same work the user is about to publish.
@@ -199,6 +208,8 @@ export function writeLocalDiff(root, mergeBase, destination, untrackedCount) {
   for (const [name, args] of layers) {
     const file = `${destination}.${name}`;
     const result = git(root, [
+      "-c", "diff.noprefix=false",
+      "-c", "diff.mnemonicPrefix=false",
       "diff",
       "--no-color",
       "--no-ext-diff",
@@ -222,17 +233,41 @@ export function writeLocalDiff(root, mergeBase, destination, untrackedCount) {
     combined.push(chunk);
   }
   writeFileSync(raw, Buffer.concat(combined));
+  return raw;
+}
 
+function emptyDiffError(untrackedCount) {
+  return new ReviewSetupError(
+    "there are no changes to review",
+    untrackedCount > 0
+      ? `Untracked files are not in the diff. Include them with: git add -N <paths> (or git add <paths>), then run make review again.`
+      : "Commit, stage, or edit tracked files before running make review.",
+  );
+}
+
+export function writeLocalDiff(root, mergeBase, destination, untrackedCount) {
+  const raw = writeRawLocalDiff(root, mergeBase, destination);
   try {
     return prepareDiff(raw, destination);
   } catch (error) {
     if (!(error instanceof Error) || error.message !== "empty diff") throw error;
-    throw new ReviewSetupError(
-      "there are no changes to review",
-      untrackedCount > 0
-        ? `Untracked files are not in the diff. Include them with: git add -N <paths> (or git add <paths>), then run make review again.`
-        : "Commit, stage, or edit tracked files before running make review.",
-    );
+    throw emptyDiffError(untrackedCount);
+  }
+}
+
+export function writeLocalDiffChunks(
+  root,
+  mergeBase,
+  destination,
+  untrackedCount,
+  options,
+) {
+  const raw = writeRawLocalDiff(root, mergeBase, destination);
+  try {
+    return prepareDiffChunks(raw, destination, options);
+  } catch (error) {
+    if (!(error instanceof Error) || error.message !== "empty diff") throw error;
+    throw emptyDiffError(untrackedCount);
   }
 }
 
@@ -490,10 +525,43 @@ function authHint(env) {
     ? resolve(env.PI_CODING_AGENT_DIR)
     : defaultAgentDir();
   return [
-    "Pi could not authenticate to Amazon Bedrock or run the model.",
+    "Pi could not authenticate to Amazon Bedrock.",
     `Check ${configured}/auth.json and your AWS environment (AWS_PROFILE, AWS_REGION, AWS credentials, or AWS_BEARER_TOKEN_BEDROCK).`,
     "Run `pi` and use /login amazon-bedrock if needed, and verify access to us.amazon.ergo-1.0.",
   ].join("\n");
+}
+
+function modelFailureHint() {
+  return [
+    "No review was produced. This is not an authentication diagnosis.",
+    "Check the Pi/Bedrock error above for model access, quota, or service health, then re-run.",
+    "Use KEEP_REVIEW_TEMP=1 make review to inspect Pi's raw JSON output.",
+  ].join("\n");
+}
+
+function malformedHint() {
+  return [
+    "Pi returned incomplete or invalid output. This is not an authentication diagnosis.",
+    "Re-run the review; if it repeats, use KEEP_REVIEW_TEMP=1 make review to inspect Pi's raw JSON output.",
+  ].join("\n");
+}
+
+function limitHint(kind) {
+  const what = kind === "context_limit"
+    ? "the model's context window"
+    : "the model's output-token/JSON-stream limit or the 20,000-character review cap";
+  return [
+    `The review exceeded ${what}. This is an oversized-review failure, not an authentication failure.`,
+    "Re-run with a smaller change or lower MAX_DIFF_BYTES in review-config.mjs. MAX_REVIEW_CHUNKS controls coverage, not chunk size; any hard limit is reported in Not checked.",
+  ].join("\n");
+}
+
+/** Classify a Pi process result. Timeout wins even if stderr contains auth text. */
+export function classifyPiRun(run) {
+  if (run?.timedOut) return { kind: "timeout" };
+  if (run?.overflow) return { kind: "output_limit" };
+  const evidence = authEvidence(run?.stderr) || piAuthEvidence(run?.stdout);
+  return evidence ? { kind: "auth", evidence } : { kind: "model_error" };
 }
 
 export async function main(argv = process.argv.slice(2), env = process.env) {
@@ -551,7 +619,14 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
 
     const untrackedCount = countUntracked(root);
     const diffFile = join(temp, "change.diff");
-    const diffTruncated = writeLocalDiff(root, mergeBase, diffFile, untrackedCount);
+    const prepared = writeLocalDiffChunks(
+      root,
+      mergeBase,
+      diffFile,
+      untrackedCount,
+    );
+    const diffTruncated = prepared.hardLimited ||
+      prepared.chunks.some((chunk) => chunk.truncated);
 
     const headDir = join(temp, "head");
     copyTrackedWorktree(root, headDir);
@@ -592,22 +667,25 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
       hasStoredAuth,
       secrets: credentialSecrets,
     } = prepareAgentDir(agentTemp, env);
-    const prompt = buildReviewPrompt({
-      headDir,
-      baseDir,
-      diffFile,
-      diffTruncated,
-      local: true,
-      untrackedCount,
-    });
-    const args = buildPiArgs({ agentDir, prompt });
     const secrets = secretValues(env, credentialSecrets);
 
     console.error(`review base: ${base} (merge-base ${mergeBase.slice(0, 12)})`);
     console.error(`review runtime: ${runtime.label}`);
     console.error(`review auth: ${sourceAgent}${hasStoredAuth ? "/auth.json" : " (ambient credentials)"}`);
     console.error(`review model: ${MODEL}, Ponytail ${PONYTAIL_VERSION}, read/search-only tools`);
-    if (diffTruncated) {
+    if (prepared.chunks.length > 1) {
+      console.error(
+        `review chunks: ${prepared.chunks.length} model call(s) of at most ${MAX_DIFF_BYTES / 1024} KiB each.`,
+      );
+    }
+    if (prepared.hardLimited) {
+      const omittedFiles = prepared.omittedFiles.slice(0, 10).join(", ");
+      console.error(
+        `note: the diff needs ${prepared.totalChunks} chunks; the hard limit is ${MAX_REVIEW_CHUNKS}. ` +
+          `${prepared.omittedChunks} chunk(s) are not reviewed` +
+          `${omittedFiles ? `: ${omittedFiles}${prepared.omittedFiles.length > 10 ? ", ..." : ""}` : ""}.`,
+      );
+    } else if (diffTruncated) {
       console.error(`note: diff truncated at ${MAX_DIFF_BYTES / 1024} KiB; the reviewer was asked to inspect the rest.`);
     }
     if (untrackedCount > 0) {
@@ -618,74 +696,180 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
     console.error("running local review (this can take a few minutes)...\n");
 
     const started = Date.now();
-    let run;
-    try {
-      run = await runPiProcess({
-        command: runtime.command,
-        args: [...runtime.args, ...args],
-        cwd: headDir,
-        env,
-        timeoutMs: LOCAL_REVIEW_TIMEOUT_MS,
-        maxStdoutBytes: LOCAL_MAX_STDOUT_BYTES,
-        onChild: (child) => {
-          activeChild = child;
-        },
+    const reviews = [];
+    const reviewNotes = [];
+    if (prepared.hardLimited) {
+      reviewNotes.push(
+        `the ${MAX_REVIEW_CHUNKS}-chunk review limit was reached; ${prepared.omittedChunks} later chunk(s)` +
+          `${prepared.omittedFiles.length > 0 ? ` with unreviewed content in ${prepared.omittedFiles.slice(0, 20).join(", ")}` : ""}` +
+          " were not reviewed.",
+      );
+    }
+    let estimatedCostUsd = 0;
+    let partialNote = null;
+
+    for (const chunk of prepared.chunks) {
+      try {
+      const chunkLabel = chunk.count > 1
+        ? ` (chunk ${chunk.index + 1}/${chunk.count})`
+        : "";
+      if (chunk.count > 1) {
+        console.error(`reviewing chunk ${chunk.index + 1}/${chunk.count}${chunk.files.length > 0 ? `: ${chunk.files.join(", ")}` : ""}`);
+      }
+      const prompt = buildReviewPrompt({
+        headDir,
+        baseDir,
+        diffFile: chunk.file,
+        diffTruncated: chunk.truncated,
+        local: true,
+        untrackedCount,
+        chunk,
       });
-    } catch (error) {
-      throw new ReviewSetupError(
-        `Pi runtime could not be started: ${error instanceof Error ? error.message : String(error)}`,
-        authHint(env),
-      );
-    }
-    const durationMs = Date.now() - started;
+      const args = buildPiArgs({ agentDir, prompt });
 
-    if (run.timedOut) {
-      throw new ReviewSetupError(
-        `Pi review timed out after ${LOCAL_REVIEW_TIMEOUT_MS / 60_000} minutes`,
-        "No review was produced. Re-run with a smaller diff or a larger timeout in review-config.mjs.",
-      );
-    }
-    if (run.overflow) {
-      throw new ReviewSetupError(
-        "Pi produced more output than the local runner allows",
-        "No review was printed. Inspect the change for unusually large generated files.",
-      );
-    }
-    if (run.code !== 0) {
-      const detail = redact(run.stderr || run.stdout, secrets);
-      const status = run.code === null ? `signal ${run.signal}` : `status ${run.code}`;
-      throw new ReviewSetupError(
-        `Pi exited with ${status}; no review was produced`,
-        `${detail ? `${detail}\n\n` : ""}${authHint(env)}`,
-      );
+      let run;
+      try {
+        run = await runPiProcess({
+          command: runtime.command,
+          args: [...runtime.args, ...args],
+          cwd: headDir,
+          env,
+          timeoutMs: LOCAL_REVIEW_TIMEOUT_MS,
+          maxStdoutBytes: LOCAL_MAX_STDOUT_BYTES,
+          onChild: (child) => {
+            activeChild = child;
+          },
+        });
+      } catch (error) {
+        throw new ReviewSetupError(
+          `Pi runtime could not be started: ${error instanceof Error ? error.message : String(error)}`,
+          "Check PI_CLI or the pinned runtime. This is a runtime startup failure, not an authentication diagnosis.",
+          "runtime",
+        );
+      }
+
+      const failure = classifyPiRun(run);
+      if (env.KEEP_REVIEW_TEMP === "1" && temp) {
+        const suffix = chunk.count > 1 ? `.${chunk.index + 1}` : "";
+        writeFileSync(join(temp, `pi-stdout${suffix}.jsonl`), run.stdout || "", { mode: 0o600 });
+        writeFileSync(join(temp, `pi-stderr${suffix}.txt`), run.stderr || "", { mode: 0o600 });
+      }
+      if (failure.kind === "timeout") {
+        throw new ReviewSetupError(
+          `Pi review timed out after ${LOCAL_REVIEW_TIMEOUT_MS / 60_000} minutes${chunkLabel}`,
+          "No review was produced. The review did not finish within its deadline; re-run with a smaller diff or a larger timeout in review-config.mjs.",
+          "timeout",
+        );
+      }
+      if (failure.kind === "output_limit") {
+        throw new ReviewSetupError(
+          `Pi produced more output than the local runner allows${chunkLabel}`,
+          limitHint("output_limit"),
+          "output_limit",
+        );
+      }
+      if (run.code !== 0) {
+        const detail = redact(run.stderr || run.stdout, secrets);
+        const status = run.code === null ? `signal ${run.signal}` : `status ${run.code}`;
+        if (failure.kind === "auth") {
+          throw new ReviewSetupError(
+            `Pi could not authenticate to Amazon Bedrock${chunkLabel}`,
+            `${detail ? `${detail}\n\n` : ""}${authHint(env)}`,
+            "auth",
+          );
+        }
+        throw new ReviewSetupError(
+          `Pi exited with ${status}${chunkLabel}; the review model/runtime failed`,
+          `${detail ? `${detail}\n\n` : ""}${modelFailureHint()}`,
+          "model_error",
+        );
+      }
+
+      const parsed = parsePiJson(run.stdout);
+      if (!parsed.ok) {
+        const detail = redact(parsed.detail || "", secrets);
+        const stderr = redact(run.stderr, secrets);
+        const classified = classifyParsedFailure(parsed, run.stderr);
+        if (classified.kind === "auth") {
+          throw new ReviewSetupError(
+            `Pi could not authenticate to Amazon Bedrock${chunkLabel}`,
+            [detail, stderr, authHint(env)].filter(Boolean).join("\n"),
+            "auth",
+          );
+        }
+        if (classified.kind === "context_limit" || classified.kind === "output_limit") {
+          throw new ReviewSetupError(
+            `The review hit ${classified.kind === "context_limit" ? "the model's context window" : "the model's output limit"}${chunkLabel}`,
+            [detail, stderr, limitHint(classified.kind)].filter(Boolean).join("\n"),
+            classified.kind,
+          );
+        }
+        if (classified.kind === "model_error") {
+          throw new ReviewSetupError(
+            `The review model/service could not complete the review${chunkLabel}`,
+            [detail, stderr, modelFailureHint()].filter(Boolean).join("\n"),
+            "model_error",
+          );
+        }
+        throw new ReviewSetupError(
+          `Pi did not produce a usable review (malformed: ${parsed.detail || "invalid output"})${chunkLabel}`,
+          [detail, stderr, malformedHint()].filter(Boolean).join("\n"),
+          "malformed",
+        );
+      }
+
+      const sanitized = sanitizeReviewText(parsed.text, secrets);
+      if (!sanitized.ok) {
+        const kind = sanitized.reason === "output_limit" ? "output_limit" : sanitized.reason;
+        throw new ReviewSetupError(
+          `review output was rejected (${sanitized.reason}: ${sanitized.detail})${chunkLabel}`,
+          kind === "output_limit" ? limitHint("output_limit") : malformedHint(),
+          kind,
+        );
+      }
+
+      reviews.push({ text: sanitized.text, chunk: chunk.index });
+      estimatedCostUsd += estimateCostUsd(parsed.usage);
+      } catch (error) {
+        if (reviews.length === 0 ||
+            !(error instanceof ReviewSetupError) ||
+            error.kind === "credential_guard") {
+          throw error;
+        }
+        partialNote = `chunk ${chunk.index + 1} of ${chunk.count} failed (${error.kind}); later chunks were not reviewed.`;
+        break;
+      }
     }
 
-    const parsed = parsePiJson(run.stdout);
-    if (env.KEEP_REVIEW_TEMP === "1" && temp) {
-      writeFileSync(join(temp, "pi-stdout.jsonl"), run.stdout || "", { mode: 0o600 });
-      writeFileSync(join(temp, "pi-stderr.txt"), run.stderr || "", { mode: 0o600 });
-    }
-    if (!parsed.ok) {
-      const detail = redact(parsed.detail || "", secrets);
-      const stderr = redact(run.stderr, secrets);
+    if (partialNote) reviewNotes.push(partialNote);
+    const aggregated = aggregateReviewTexts(reviews, {
+      notes: reviewNotes,
+      hardLimited: prepared.hardLimited,
+    });
+    if (!aggregated.ok) {
+      const kind = aggregated.reason === "output_limit" ? "output_limit" : "malformed";
       throw new ReviewSetupError(
-        `Pi did not produce a usable review (${parsed.reason})`,
-        [detail, stderr, authHint(env)].filter(Boolean).join("\n"),
+        `could not aggregate chunk reviews (${aggregated.detail})`,
+        kind === "output_limit" ? limitHint("output_limit") : malformedHint(),
+        kind,
       );
     }
-
-    const sanitized = sanitizeReviewText(parsed.text, secrets);
+    const sanitized = sanitizeReviewText(aggregated.text, secrets);
     if (!sanitized.ok) {
       throw new ReviewSetupError(
-        `review output was rejected (${sanitized.reason}: ${sanitized.detail})`,
-        "No review was printed. Re-run the review; if this repeats, inspect the reviewer output with the fixture verifier.",
+        `aggregated review output was rejected (${sanitized.reason}: ${sanitized.detail})`,
+        sanitized.reason === "output_limit" ? limitHint("output_limit") : malformedHint(),
+        sanitized.reason,
       );
     }
 
+    const durationMs = Date.now() - started;
     console.log(sanitized.text);
     console.error(
-      `\nreview completed in ${(durationMs / 1000).toFixed(1)}s, ` +
-        `estimated model cost $${estimateCostUsd(parsed.usage).toFixed(4)}.`,
+      `\nreview completed in ${(durationMs / 1000).toFixed(1)}s ` +
+        `across ${reviews.length} of ${prepared.chunks.length} chunk(s), ` +
+        `estimated model cost $${estimatedCostUsd.toFixed(4)}.` +
+        `${partialNote ? ` Partial review: ${partialNote}` : ""}`,
     );
     return 0;
   } catch (error) {

@@ -6,7 +6,12 @@ import {
   sanitizeReviewText,
 } from "../review-output.mjs";
 
-function piStream(finalText, { stopReason = "stop", usage } = {}) {
+function piStream(finalText, {
+  stopReason = "stop",
+  usage,
+  errorMessage,
+  rawStopReason,
+} = {}) {
   const events = [
     { type: "session", version: 3 },
     { type: "agent_start" },
@@ -16,6 +21,8 @@ function piStream(finalText, { stopReason = "stop", usage } = {}) {
         role: "assistant",
         content: [{ type: "text", text: finalText }],
         stopReason,
+        ...(errorMessage ? { errorMessage } : {}),
+        ...(rawStopReason ? { rawStopReason } : {}),
         usage: usage || {
           input: 1000,
           output: 200,
@@ -70,6 +77,99 @@ test("parsePiJson treats a model error as infrastructure", () => {
   assert.equal(parsed.reason, "model_error");
 });
 
+test("parsePiJson uses the final attempt after a retry", () => {
+  const events = [
+    {
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: "partial" }],
+        stopReason: "error",
+        errorMessage: "ServiceUnavailableException: try again",
+      },
+    },
+    { type: "agent_end", willRetry: true },
+    {
+      type: "message_end",
+      message: {
+        role: "assistant",
+        content: [{ type: "text", text: noFindings }],
+        stopReason: "stop",
+        usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 },
+      },
+    },
+    { type: "agent_end", willRetry: false },
+  ];
+  const parsed = parsePiJson(events.map((event) => JSON.stringify(event)).join("\n"));
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.text, noFindings);
+});
+
+test("parsePiJson does not reuse an answer Pi discarded for a retry", () => {
+  const valid = {
+    type: "message_end",
+    message: {
+      role: "assistant",
+      content: [{ type: "text", text: noFindings }],
+      stopReason: "stop",
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: 2 },
+    },
+  };
+  const retryOnly = parsePiJson([
+    JSON.stringify(valid),
+    JSON.stringify({ type: "agent_end", willRetry: true }),
+  ].join("\n"));
+  assert.equal(retryOnly.ok, false);
+  assert.equal(retryOnly.reason, "malformed");
+
+  const finalWithoutAnswer = parsePiJson([
+    JSON.stringify(valid),
+    JSON.stringify({ type: "agent_end", willRetry: true }),
+    JSON.stringify({ type: "agent_end", willRetry: false }),
+  ].join("\n"));
+  assert.equal(finalWithoutAnswer.ok, false);
+  assert.equal(finalWithoutAnswer.detail, "missing assistant response");
+});
+
+test("parsePiJson only calls auth when Pi reports auth evidence", () => {
+  const auth = parsePiJson(piStream("partial", {
+    stopReason: "error",
+    errorMessage: "AccessDeniedException: not authorized to perform bedrock:InvokeModel",
+  }));
+  assert.equal(auth.ok, false);
+  assert.equal(auth.reason, "auth");
+  assert.match(auth.authEvidence, /AccessDeniedException|not authorized/);
+
+  const throttling = parsePiJson(piStream("partial", {
+    stopReason: "error",
+    errorMessage: "ThrottlingException: rate exceeded",
+  }));
+  assert.equal(throttling.reason, "model_error");
+  assert.equal(throttling.authEvidence, undefined);
+
+  const invalidModel = parsePiJson(piStream("partial", {
+    stopReason: "error",
+    errorMessage: "ValidationException: The provided model identifier is invalid",
+  }));
+  assert.equal(invalidModel.reason, "model_error");
+});
+
+test("parsePiJson distinguishes context and output limit stops", () => {
+  const context = parsePiJson(piStream("partial", {
+    stopReason: "length",
+    rawStopReason: "MODEL_CONTEXT_WINDOW_EXCEEDED",
+  }));
+  assert.equal(context.ok, false);
+  assert.equal(context.reason, "context_limit");
+
+  const output = parsePiJson(piStream("partial", {
+    stopReason: "length",
+    rawStopReason: "MAX_TOKENS",
+  }));
+  assert.equal(output.ok, false);
+  assert.equal(output.reason, "output_limit");
+});
+
 test("sanitizeReviewText accepts findings with file/line references", () => {
   const result = sanitizeReviewText(findings);
   assert.equal(result.ok, true);
@@ -104,7 +204,8 @@ test("sanitizeReviewText rejects credential material", () => {
 });
 
 test("sanitizeReviewText rejects an AWS access key shape", () => {
-  const result = sanitizeReviewText(`${noFindings}\nASIAABCDEFGHIJKLMNOP`);
+  const awsKeyShape = `${"ASIA"}${"ABCDEFGHIJKLMNOP"}`;
+  const result = sanitizeReviewText(`${noFindings}\n${awsKeyShape}`);
   assert.equal(result.ok, false);
   assert.equal(result.reason, "credential_guard");
 });

@@ -28,7 +28,20 @@ test("buildComment marks a timeout as infrastructure, not a finding", () => {
   assert.match(body, /not a code finding/);
   assert.match(body, /No code findings were produced/);
   assert.doesNotMatch(body, /Must fix/);
+  assert.doesNotMatch(body, /could not authenticate/);
   assert.match(body, /docs\/ADVISORY_REVIEW\.md/);
+});
+
+test("buildComment reserves auth wording for auth evidence", () => {
+  const auth = buildComment({ kind: "infra", status: "auth" }, repo);
+  assert.match(auth, /could not authenticate to Amazon Bedrock/);
+  assert.match(auth, /not a code finding/);
+
+  for (const status of ["malformed", "model_error", "context_limit", "output_limit"]) {
+    const body = buildComment({ kind: "infra", status }, repo);
+    assert.doesNotMatch(body, /could not authenticate to Amazon Bedrock/, status);
+    assert.match(body, /No code findings were produced/, status);
+  }
 });
 
 test("buildComment withholds malformed review text", () => {
