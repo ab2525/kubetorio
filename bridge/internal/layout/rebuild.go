@@ -37,11 +37,21 @@ func RebuildFromDump(snapshot oracle.Snapshot, config Config, opts ...Option) (*
 	return engine, nil
 }
 
+// Optional zone flags that carry the namespace-seen bit through /kt-dump.
+// A zone is the rendering of a district, but a district can be auto-created by
+// a pod before its Namespace object arrives. The renderer should pass one of
+// these flags so a rebuild can preserve that distinction.
+const (
+	ZoneFlagNamespaceSeen   = "kt-namespace-seen"
+	ZoneFlagNamespaceUnseen = "kt-namespace-unseen"
+)
+
 type districtZone struct {
-	namespace string
-	system    bool
-	class     PlotClass
-	rect      Rect
+	namespace     string
+	system        bool
+	namespaceSeen bool
+	class         PlotClass
+	rect          Rect
 }
 
 type observedEntity struct {
@@ -109,7 +119,7 @@ func (e *Engine) rebuildFromDumpLocked(snapshot oracle.Snapshot) error {
 		d := &districtState{
 			name:          name,
 			system:        zone.system,
-			namespaceSeen: true,
+			namespaceSeen: zone.namespaceSeen,
 			class:         zone.class,
 			rect:          zone.rect,
 			rows:          make([]rowState, e.cfg.PlotRows(zone.class)),
@@ -213,10 +223,11 @@ func (e *Engine) districtZonesFromDump(snapshot oracle.Snapshot) (map[string]dis
 			return nil, fmt.Errorf("layout: duplicate district zone for namespace %q", name)
 		}
 		zones[name] = districtZone{
-			namespace: name,
-			system:    system || e.cfg.IsSystemNamespace(name),
-			class:     class,
-			rect:      rect,
+			namespace:     name,
+			system:        system || e.cfg.IsSystemNamespace(name),
+			namespaceSeen: zoneNamespaceSeen(zone.Flags),
+			class:         class,
+			rect:          rect,
 		}
 	}
 	return zones, nil
@@ -247,6 +258,25 @@ func districtZoneIdentity(zone oracle.Zone) (name string, system, ok bool) {
 		return "", false, false
 	}
 	return name, system || kind == "system", true
+}
+
+// zoneNamespaceSeen defaults to true because a namespace zone normally means
+// the Namespace object was observed. The explicit unseen flag is what a
+// renderer uses for a district that a pod or workload auto-created first.
+func zoneNamespaceSeen(flags []string) bool {
+	seen, unseen := false, false
+	for _, flag := range flags {
+		switch flag {
+		case ZoneFlagNamespaceSeen:
+			seen = true
+		case ZoneFlagNamespaceUnseen:
+			unseen = true
+		}
+	}
+	if unseen && !seen {
+		return false
+	}
+	return true
 }
 
 func (c Config) plotClassForRect(rect Rect) (PlotClass, bool) {
@@ -684,11 +714,6 @@ func (e *Engine) rebuildWorkloadsAndPodsLocked(entities []observedEntity) error 
 			ordinal := *pod.ordinal
 			podState.ordinal = &ordinal
 		}
-		if kind == "DaemonSet" && podState.node == "" {
-			if node := e.nodeByYardIndex(row*e.cfg.RowSlots(d.class) + column); node != nil {
-				podState.node = node.name
-			}
-		}
 		if kind == "StatefulSet" && podState.ordinal == nil {
 			if ordinal, ok := podOrdinal(pod.name, nil); ok {
 				podState.ordinal = &ordinal
@@ -721,6 +746,25 @@ func (e *Engine) rebuildWorkloadsAndPodsLocked(entities []observedEntity) error 
 			}
 			d.rows[row].owner = workload.ref.Key()
 		}
+		if workload.ref.Kind == "DaemonSet" {
+			// A daemon pod's slot index is its node's yard index. Its
+			// district row is workload.rows[index/slots], so recover the
+			// node from the row's position within the workload, not from
+			// the absolute district row.
+			slots := e.cfg.RowSlots(d.class)
+			for _, pod := range builder.pods {
+				if pod.node != "" {
+					continue
+				}
+				rowPosition := indexOfInt(workload.rows, pod.row)
+				if rowPosition < 0 {
+					continue
+				}
+				if node := e.nodeByYardIndex(rowPosition*slots + pod.column); node != nil {
+					pod.node = node.name
+				}
+			}
+		}
 		for _, pod := range builder.pods {
 			workload.pods[pod.ref.Key()] = pod
 			if pod.placed {
@@ -747,6 +791,15 @@ type workloadBuilder struct {
 // and DaemonSet rows must follow their indexed slot positions; regular
 // workloads use ascending row order, which is also the order lowest-free
 // allocation scans.
+func indexOfInt(values []int, target int) int {
+	for i, value := range values {
+		if value == target {
+			return i
+		}
+	}
+	return -1
+}
+
 func (e *Engine) rebuiltWorkloadRows(d *districtState, builder *workloadBuilder) []int {
 	rows := intSetSorted(builder.rows)
 	if len(rows) == 0 {

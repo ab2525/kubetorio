@@ -267,6 +267,7 @@ type WorkloadLayout struct {
 type DistrictLayout struct {
 	Namespace     string           `json:"namespace"`
 	System        bool             `json:"system"`
+	NamespaceSeen bool             `json:"namespace_seen"`
 	Class         PlotClass        `json:"class"`
 	Rect          Rect             `json:"rect"`
 	Inner         Rect             `json:"inner"`

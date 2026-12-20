@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 )
@@ -173,6 +174,79 @@ func TestStoreRestartPreservesLayout(t *testing.T) {
 	mustWorkload(t, restored, "gamma", "Deployment", "new")
 	if !reflect.DeepEqual(restored.Snapshot(), engine.Snapshot()) {
 		t.Fatal("post-restart allocations diverged")
+	}
+}
+
+func TestStorePreservesExplicitEmptyConfigSlices(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.SystemNamespaces = []string{}
+	cfg.NodePoolLabels = []string{}
+	engine := persistenceTestEngine(t, cfg, func() time.Time { return time.Unix(1, 0).UTC() })
+	mustNamespace(t, engine, "alpha", 0)
+
+	store, err := OpenStore(filepath.Join(t.TempDir(), "layout.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if err := engine.Save(store, "ctx"); err != nil {
+		t.Fatal(err)
+	}
+	restored, found, err := Load(store, "ctx", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found {
+		t.Fatal("saved layout was not found")
+	}
+	if !reflect.DeepEqual(restored.Snapshot(), engine.Snapshot()) {
+		t.Fatal("explicit empty config slices did not round-trip")
+	}
+}
+
+func TestConcurrentSavesKeepLatestLayout(t *testing.T) {
+	for iteration := 0; iteration < 5; iteration++ {
+		cfg := DefaultConfig()
+		engine := persistenceTestEngine(t, cfg, func() time.Time { return time.Unix(1, 0).UTC() })
+		mustNamespace(t, engine, "ns", 0)
+		mustWorkload(t, engine, "ns", "Deployment", "web")
+		store, err := OpenStore(filepath.Join(t.TempDir(), "layout.db"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wg sync.WaitGroup
+		for i := 0; i < 16; i++ {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				_, _ = engine.PlacePod(PodSpec{
+					Namespace: "ns",
+					Name:      fmt.Sprintf("pod-%02d", i),
+					UID:       fmt.Sprintf("pod-uid-%02d", i),
+					Workload:  WorkloadRef{Namespace: "ns", Kind: "Deployment", Name: "web"},
+				})
+				_ = engine.Save(store, "ctx")
+			}(i)
+		}
+		wg.Wait()
+		restored, found, err := Load(store, "ctx", cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !found {
+			t.Fatal("saved layout was not found")
+		}
+		district, _ := restored.District("ns")
+		pods := 0
+		for _, workload := range district.Workloads {
+			pods += len(workload.Pods)
+		}
+		if pods != 16 {
+			t.Fatalf("iteration %d: persisted %d pods, want 16", iteration, pods)
+		}
+		if err := store.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

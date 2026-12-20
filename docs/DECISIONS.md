@@ -22,6 +22,8 @@ keeps the implementation-level answers beside the code.
   those fields restores both current positions and future allocation
   behaviour. `NewFromState`/`Engine.Restore` validate the stored config and
   return `ErrConfigMismatch` instead of restoring onto different geometry.
+  `Engine.Save` holds a save mutex across export and write so concurrent
+  informer-driven saves cannot persist an older snapshot over a newer one.
 - **Lost store recovery.** `layout.RebuildFromDump(oracle.Snapshot, config)`
   reads the rendered world: namespace/system zones give plot rectangles,
   `kt-node` entities give yard slots, `kt-workload-header` entities give row
@@ -33,13 +35,20 @@ keeps the implementation-level answers beside the code.
   re-derived from the informer stream after recovery. Allocation history that
   is not visible in the world (abandoned shelves/rows and exact first-seen
   sequence numbers) is re-derived deterministically, so the store remains
-  the authoritative source for future allocation behaviour.
+  the authoritative source for future allocation behaviour. The renderer marks
+  a pod-auto-created district with the `kt-namespace-unseen` zone flag (and
+  `kt-namespace-seen` once the namespace object arrives), so a rebuild
+  preserves whether the first namespace observation may still reclassify the
+  plot. A missing flag means seen. DaemonSet node fallback uses the pod's row
+  position within its workload, not the absolute district row.
 - **Tests.** A restart test saves a multi-district, multi-class world with
   freed slots, holes, nodes, StatefulSet/DaemonSet pods, overflow events and
   pending state, reopens the file, and compares the full snapshot plus
   subsequent allocations. A lost-store test deletes the bbolt file, rebuilds
   from a rendered `/kt-dump` snapshot, and compares every visible district,
-  pod and node position plus subsequent allocations. A cold-start test
+  pod and node position plus subsequent allocations. Additional regressions
+  cover explicit empty config slices, concurrent saves, unseen-namespace
+  reclassification, and tagless DaemonSet node inference. A cold-start test
   builds the same observation sequence twice. `make test` and `make lint`
   pass.
 

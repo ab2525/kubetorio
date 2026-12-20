@@ -269,8 +269,11 @@ func (e *Engine) Export() State {
 	return e.exportLocked()
 }
 
-// Save exports the engine and writes it to store for context.
+// Save exports the engine and writes it to store for context. Concurrent
+// saves are serialised so the last write is never an older export.
 func (e *Engine) Save(store *Store, context string) error {
+	e.saveMu.Lock()
+	defer e.saveMu.Unlock()
 	return store.Save(context, e.Export())
 }
 
@@ -347,9 +350,15 @@ func (e *Engine) exportLocked() State {
 }
 
 func cloneConfig(config Config) Config {
-	config.PlotClasses = append([]PlotClassSpec(nil), config.PlotClasses...)
-	config.SystemNamespaces = append([]string(nil), config.SystemNamespaces...)
-	config.NodePoolLabels = append([]string(nil), config.NodePoolLabels...)
+	if config.PlotClasses != nil {
+		config.PlotClasses = append([]PlotClassSpec{}, config.PlotClasses...)
+	}
+	if config.SystemNamespaces != nil {
+		config.SystemNamespaces = append([]string{}, config.SystemNamespaces...)
+	}
+	if config.NodePoolLabels != nil {
+		config.NodePoolLabels = append([]string{}, config.NodePoolLabels...)
+	}
 	return config
 }
 

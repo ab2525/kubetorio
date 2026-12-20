@@ -41,6 +41,7 @@ func renderDump(t *testing.T, engine *Engine) oracle.Snapshot {
 			Label:    district.Namespace,
 			Status:   "present",
 			Badges:   []string{},
+			Flags:    namespaceSeenFlags(district.NamespaceSeen),
 		}
 		for _, workload := range district.Workloads {
 			if workload.Ref.Kind != "LoosePods" {
@@ -115,6 +116,13 @@ func renderDump(t *testing.T, engine *Engine) oracle.Snapshot {
 		}
 	}
 	return dump
+}
+
+func namespaceSeenFlags(seen bool) []string {
+	if seen {
+		return []string{ZoneFlagNamespaceSeen}
+	}
+	return []string{ZoneFlagNamespaceUnseen}
 }
 
 // positionSnapshot compares only what a player can see: district plots, pod
@@ -237,6 +245,74 @@ func TestRebuildFromDumpInfersIdentityWithoutTags(t *testing.T) {
 	if !reflect.DeepEqual(positionSnapshot(rebuilt.Snapshot()), positionSnapshot(engine.Snapshot())) {
 		t.Fatalf("tagless rebuild moved objects\nbefore: %#v\nafter:  %#v",
 			positionSnapshot(engine.Snapshot()), positionSnapshot(rebuilt.Snapshot()))
+	}
+}
+
+func TestRebuildPreservesUnseenNamespaceForReclassify(t *testing.T) {
+	cfg := DefaultConfig()
+	engine := persistenceTestEngine(t, cfg, func() time.Time { return time.Unix(1, 0).UTC() })
+	if _, err := engine.PlacePod(PodSpec{Namespace: "late", Name: "pod-0", UID: "pod-0-uid"}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := engine.District("late")
+	if before.NamespaceSeen {
+		t.Fatal("pod-created district should not be namespace-seen")
+	}
+
+	rebuilt, err := RebuildFromDump(renderDump(t, engine), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, _ := rebuilt.District("late")
+	if after.NamespaceSeen {
+		t.Fatal("rebuild lost the unseen-namespace marker")
+	}
+
+	mustNamespace(t, engine, "late", 100)
+	mustNamespace(t, rebuilt, "late", 100)
+	want, _ := engine.District("late")
+	got, _ := rebuilt.District("late")
+	if want.Class != got.Class || want.Rect != got.Rect {
+		t.Fatalf("reclassified district = %s %v, want %s %v", got.Class, got.Rect, want.Class, want.Rect)
+	}
+}
+
+func TestRebuildInfersDaemonNodeFromWorkloadRow(t *testing.T) {
+	cfg := DefaultConfig()
+	engine := persistenceTestEngine(t, cfg, func() time.Time { return time.Unix(1, 0).UTC() })
+	mustNamespace(t, engine, "ns", 0)
+	mustWorkload(t, engine, "ns", "Deployment", "web")
+	_, _ = engine.PlacePod(PodSpec{
+		Namespace: "ns",
+		Name:      "web-0",
+		UID:       "web-0-uid",
+		Workload:  WorkloadRef{Namespace: "ns", Kind: "Deployment", Name: "web"},
+	})
+	_, _ = engine.EnsureNode(NodeSpec{Name: "node-a"})
+	mustWorkload(t, engine, "ns", "DaemonSet", "agent")
+	_, _ = engine.PlacePod(PodSpec{
+		Namespace: "ns",
+		Name:      "agent-node-a",
+		UID:       "agent-node-a-uid",
+		Workload:  WorkloadRef{Namespace: "ns", Kind: "DaemonSet", Name: "agent"},
+		Node:      "node-a",
+	})
+
+	dump := renderDump(t, engine)
+	for key, entity := range dump.Entities {
+		entity.Tags = nil
+		dump.Entities[key] = entity
+	}
+	rebuilt, err := RebuildFromDump(dump, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pod, ok := rebuilt.Pod("ns", "agent-node-a")
+	if !ok {
+		t.Fatal("daemon pod missing after rebuild")
+	}
+	if pod.Node != "node-a" {
+		t.Fatalf("daemon pod node = %q, want node-a", pod.Node)
 	}
 }
 

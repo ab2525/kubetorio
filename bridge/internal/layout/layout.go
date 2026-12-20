@@ -58,6 +58,9 @@ func (l stdLogger) Printf(format string, args ...any) { l.logger.Printf(format, 
 // the engine.
 type Engine struct {
 	mu sync.Mutex
+	// saveMu serialises Save calls so an older export cannot overwrite a
+	// newer one when informer goroutines save concurrently.
+	saveMu sync.Mutex
 
 	cfg      Config
 	clock    func() time.Time
@@ -1028,14 +1031,15 @@ func (e *Engine) snapshotLocked() Snapshot {
 func (e *Engine) districtLayoutLocked(d *districtState) DistrictLayout {
 	inner := e.innerRectLocked(d.rect)
 	layout := DistrictLayout{
-		Namespace:   d.name,
-		System:      d.system,
-		Class:       d.class,
-		Rect:        d.rect,
-		Inner:       inner,
-		Warehouse:   e.warehouseRectLocked(d.rect),
-		ObjectCount: d.objectCount,
-		FirstSeen:   d.firstSeen,
+		Namespace:     d.name,
+		System:        d.system,
+		NamespaceSeen: d.namespaceSeen,
+		Class:         d.class,
+		Rect:          d.rect,
+		Inner:         inner,
+		Warehouse:     e.warehouseRectLocked(d.rect),
+		ObjectCount:   d.objectCount,
+		FirstSeen:     d.firstSeen,
 	}
 	if d.hasMigrated {
 		migration := d.lastMigration

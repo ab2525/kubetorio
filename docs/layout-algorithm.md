@@ -234,6 +234,11 @@ path. It treats the rendered world as the assignment record:
 - `kt-workload-header` entities provide workload row claims;
 - `kt-pod` entities provide pod slots.
 
+A district can be auto-created by a pod before its Namespace object arrives.
+To preserve that distinction, the renderer should put
+`layout.ZoneFlagNamespaceSeen` or `layout.ZoneFlagNamespaceUnseen` in the
+zone's flags. A missing flag means seen, matching a normal namespace zone.
+
 Entity identity uses the renderer's `namespace`, `role`, `workload`,
 `workload_kind`, `pod`, `node`, `pool`, and `uid` tags, with conventional
 key/label fallbacks for the M1 fixture form. Every observed object keeps its
