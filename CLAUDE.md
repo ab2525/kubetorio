@@ -49,6 +49,7 @@ make protocol-docs # regenerate docs/PROTOCOL.md from internal/protocol
 make mod-zip # dist/kubetorio_<version>.zip from mod/kubetorio
 make image   # build the pinned headless Factorio image
 make e2e     # build the mod and pinned image, run the Go headless RCON oracle
+make review  # local Ergo/Ponytail review of the current diff (BASE=main)
 make dev     # kind + demo manifests + mod zip + server (RCON loopback) + bridge
 ```
 
@@ -71,6 +72,7 @@ docs/DECISIONS.md         resolved VERIFY items and version pins
 docs/PROTOCOL.md          generated protocol reference (make protocol-docs)
 docs/spikes/              M0 spike write-ups (later tickets)
 docs/decisions/           short ADR copies of cross-cutting choices
+.github/advisory-reviewer/ vendored reviewer assets, shared config, local runner
 .github/workflows/ci.yml  CI: build, test, lint, headless /kt-hello
 .codex/config.toml        Codex MCP config (Tomrade)
 .mcp.json                 Claude Code MCP config (Tomrade)

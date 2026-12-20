@@ -4,6 +4,63 @@ KUB-139 adds an advisory Ergo/Ponytail review to pull requests. It is separate
 from `.github/workflows/ci.yml`; build, test, lint and the headless jobs remain
 the merge gate. The reviewer reports findings and never edits code.
 
+## Local review before a PR
+
+KUB-140 adds `make review`, a local entry point to the same reviewer. It is for
+reviewing real work before a pull request exists. It needs no GitHub
+configuration and does not use GitHub OIDC, repository AWS keys, a credential
+broker, a PR comment, or sudo. It prints the review to stdout and never edits
+code, stages files, or posts anything.
+
+```sh
+make review                      # diff against local main
+make review BASE=origin/main     # choose another base
+make review BASE=HEAD~3          # any branch, tag or commit works
+```
+
+`BASE` defaults to `main`. The review diff is assembled in layers: commits
+from `git merge-base BASE HEAD` to `HEAD`, then staged changes, then unstaged
+working-tree changes. That keeps committed and staged work visible even if a
+later working-tree edit hides it. Untracked files are excluded unless you opt in:
+
+```sh
+git add -N path/to/new-file       # intent-to-add; use `git add -N .` for all
+make review
+```
+
+`make review` does not run `git add` for you. Ordinary `git add <paths>` works
+too; the point is to make new files visible in `git diff`.
+
+Prerequisites:
+
+- Node.js >=22.19.0 and Git on `PATH`.
+- A Pi runtime. The local runner uses `PI_CLI=/path/to/pi/dist/cli.js` when
+  set, otherwise `.github/advisory-reviewer/node_modules` when present
+  (install the pinned runtime with
+  `cd .github/advisory-reviewer && npm ci --ignore-scripts`), otherwise `pi` on
+  `PATH`. The pinned runtime is preferred because CI uses Pi 1.10.0.
+- Existing Pi/Bedrock authentication. Sign in with `/login amazon-bedrock` in
+  Pi, or provide an ambient AWS credential source (`AWS_PROFILE`,
+  `AWS_REGION`, IAM keys, ECS/IRSA, or `AWS_BEARER_TOKEN_BEDROCK`). The runner
+  copies `auth.json` and `models.json` from `~/.pi/agent` (or
+  `PI_CODING_AGENT_DIR`) into a private temporary directory and never prints
+  them. It preserves the developer's provider configuration and applies the
+  same Ergo model identity and pricing as CI. Local runs allow 32,768 output
+  tokens so Ergo can finish reasoning on developer Pi versions; the CI workflow
+  keeps its 8,192-token cap.
+
+The reviewer runs with the same vendored Ponytail prompt, review contract,
+`us.amazon.ergo-1.0` model, thinking setting and `read,grep,find,ls` allowlist
+as CI. It receives a temporary base checkout and a bounded diff; the working
+tree is read-only review input. The runner uses the same output parser,
+sanitizer and cost calculation as the PR path. It prints diagnostics and cost
+to stderr, and the review itself to stdout.
+
+A successful review exits 0 whether or not it has findings: it is advisory.
+Missing Node, Git, Pi, a bad base, an empty diff, authentication failures,
+timeouts and invalid reviewer output exit nonzero and say that no review was
+produced. Those messages are setup/infrastructure failures, not code findings.
+
 ## What runs
 
 `.github/workflows/advisory-review.yml` has two jobs:
