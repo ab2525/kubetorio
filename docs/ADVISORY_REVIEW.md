@@ -47,7 +47,7 @@ Prerequisites:
   them. The auth copy is separate from the prompt-visible diff/base directory,
   and known credential values from it are added to the output scrubber. It
   preserves the developer's provider configuration and applies the
-  same Ergo model identity and pricing as CI. Local runs allow 32,768 output
+  same Ergo model identity and pricing as CI. Local runs allow 65,536 output
   tokens so Ergo can finish reasoning on developer Pi versions; the CI workflow
   keeps its 8,192-token cap.
 
