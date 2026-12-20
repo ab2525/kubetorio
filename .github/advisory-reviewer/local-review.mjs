@@ -460,7 +460,7 @@ function runPiProcess({ command, args, cwd, env, timeoutMs, maxStdoutBytes, onCh
       stdout += chunk;
     });
     child.stderr.on("data", (chunk) => {
-      if (stderr.length < 65_536) stderr += chunk;
+      stderr = (stderr + chunk).slice(-65_536);
     });
     child.on("error", (error) => {
       clearTimeout(timer);

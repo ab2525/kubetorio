@@ -339,7 +339,7 @@ test("signal cleanup removes review and credential temp directories", {
   const stateFile = join(out, "state.json");
   const fakePi = join(out, "fake-pi.mjs");
   writeFileSync(fakePi, `
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 const agentDir = process.argv[process.argv.indexOf("--agent-dir") + 1];
 const prompt = process.argv[process.argv.length - 1];
@@ -349,6 +349,8 @@ writeFileSync(process.env.FAKE_PI_STATE, JSON.stringify({
   agentDir,
   reviewTemp: dirname(diffFile),
 }));
+writeFileSync(process.env.FAKE_PI_HEARTBEAT, "");
+setInterval(() => appendFileSync(process.env.FAKE_PI_HEARTBEAT, "x"), 100);
 setTimeout(() => {}, 60_000);
 `);
   writeFileSync(join(dir, "tracked.txt"), "two\n");
@@ -360,6 +362,7 @@ setTimeout(() => {}, 60_000);
       PI_CLI: fakePi,
       PI_CODING_AGENT_DIR: agentSource,
       FAKE_PI_STATE: stateFile,
+      FAKE_PI_HEARTBEAT: join(out, "heartbeat"),
     },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -370,7 +373,7 @@ setTimeout(() => {}, 60_000);
 
   try {
     const started = Date.now();
-    while (!existsSync(stateFile)) {
+    while (!existsSync(stateFile) || !existsSync(join(out, "heartbeat"))) {
       if (child.exitCode !== null || child.signalCode !== null) {
         throw new Error(`local review exited before the fake Pi started: ${stderr}`);
       }
@@ -391,6 +394,11 @@ setTimeout(() => {}, 60_000);
     assert.equal(result.code, 143);
     assert.equal(existsSync(state.agentDir), false);
     assert.equal(existsSync(state.reviewTemp), false);
+
+    const heartbeatFile = join(out, "heartbeat");
+    const firstBeat = readFileSync(heartbeatFile, "utf8").length;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(readFileSync(heartbeatFile, "utf8").length, firstBeat);
   } finally {
     child.kill("SIGKILL");
     rmSync(dir, { recursive: true, force: true });
