@@ -265,12 +265,15 @@ func (e *Engine) PlacePod(spec PodSpec) (PodPlacement, error) {
 	}
 
 	key := spec.Ref().Key()
-	firstSeen := e.nextSeen()
+	var firstSeen uint64
 	if old := e.pods[key]; old != nil {
-		if old.ref.UID == spec.UID {
-			firstSeen = old.firstSeen
+		firstSeen = old.firstSeen
+		if old.ref.UID != spec.UID {
+			firstSeen = e.nextSeen()
 		}
 		e.removePodLocked(old)
+	} else {
+		firstSeen = e.nextSeen()
 	}
 
 	pod := &podState{

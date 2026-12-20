@@ -34,7 +34,10 @@ keeps the implementation-level answers beside the code.
   remains active, and each entity's debounce timer drives status flushes.
   Non-observe modes are refused until their milestone. The layout store is
   loaded before informers start, a missing/mismatched store is rebuilt from
-  `/kt-dump`, and assignments are saved before the first draw.
+  `/kt-dump`, and assignments are saved before the first draw. Unchanged
+  pods keep their slots (status-only reconciles do not re-place them or
+  advance the layout sequence), and the informer's current workload UID
+  wins over a stale UID in an old pod's owner chain.
 - **Configuration.** `--config`/`KUBETORIO_CONFIG` selects the context file;
   `--layout-store`/`KUBETORIO_LAYOUT_STORE` overrides the bbolt path
   (default: the user config directory); `--surface-label` and
@@ -43,7 +46,8 @@ keeps the implementation-level answers beside the code.
 - **Tests.** Unit tests cover desired/observed diffing, acknowledgement
   gating, startup/error resync generations, trailing and per-entity
   debounce, status cancellation, structural upserts, and model→layout→render
-  scale-up/removal stability.
+  scale-up/removal stability (including unchanged-state and canonical-UID
+  regressions).
 ## 2026-12-20 — KUB-49: pod appearance and rollout tint
 
 - **State mapping.** `internal/render/appearance.go` turns each spec 4.3 pod

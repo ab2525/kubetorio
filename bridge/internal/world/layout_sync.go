@@ -148,8 +148,13 @@ func newLayoutPlan(input model.Input) *layoutPlan {
 		plan.podWorkloads[key] = ref
 		// A pod's controller may not be in the informer snapshot (for
 		// example a Deployment observed through its ReplicaSet). Its row
-		// still has to exist for the pod to be placed.
-		plan.workloads[ref.Key()] = ref
+		// still has to exist for the pod to be placed. If the informer did
+		// provide the controller, its canonical ref wins over a stale UID
+		// in an old pod's owner chain.
+		if _, exists := plan.workloads[ref.Key()]; !exists {
+			plan.workloads[ref.Key()] = ref
+		}
+		plan.podWorkloads[key] = plan.workloads[ref.Key()]
 	}
 	return plan
 }
@@ -299,13 +304,21 @@ func SyncLayout(input model.Input, firstSeen []FirstSeenObject, engine *layout.E
 		if pod.Node != nil && pod.Node.Name != "" {
 			nodeName = pod.Node.Name
 		}
-		_, err := engine.PlacePod(layout.PodSpec{
+		workload := plan.podWorkloads[namespacedName(pod.Namespace, pod.Name)]
+		if canonical, exists := plan.workloads[workload.Key()]; exists {
+			workload = canonical
+		}
+		spec := layout.PodSpec{
 			Namespace: pod.Namespace,
 			Name:      pod.Name,
 			UID:       string(pod.UID),
-			Workload:  plan.podWorkloads[namespacedName(pod.Namespace, pod.Name)],
+			Workload:  workload,
 			Node:      nodeName,
-		})
+		}
+		if current, ok := engine.Pod(pod.Namespace, pod.Name); ok && podPlacementMatches(current, spec) {
+			return nil
+		}
+		_, err := engine.PlacePod(spec)
 		return err
 	}
 
@@ -364,6 +377,26 @@ func SyncLayout(input model.Input, firstSeen []FirstSeenObject, engine *layout.E
 		}
 	}
 	return nil
+}
+
+func podPlacementMatches(current layout.PodPlacement, desired layout.PodSpec) bool {
+	if !current.Placed {
+		return false
+	}
+	if current.UID != desired.UID || current.Node != desired.Node {
+		return false
+	}
+	expected := desired.Workload
+	if expected.IsZero() {
+		expected = layout.WorkloadRef{
+			Namespace: desired.Namespace,
+			Kind:      render.LoosePodsKind,
+			Name:      "loose-pods",
+		}
+	}
+	actual := current.Workload
+	return actual.Namespace == expected.Namespace &&
+		actual.Kind == expected.Kind && actual.Name == expected.Name
 }
 
 func sortedKeys[V any](values map[string]V) []string {

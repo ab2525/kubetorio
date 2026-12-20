@@ -1,6 +1,7 @@
 package world
 
 import (
+	"reflect"
 	"testing"
 
 	"github.com/ab2525/kubetorio/bridge/internal/layout"
@@ -46,6 +47,16 @@ func TestProjectorWiresModelThroughLayoutAndRender(t *testing.T) {
 	}
 	oldPodPosition := entities["pod/pod-uid"]
 
+	// A status-only reconcile must not re-place existing pods or advance
+	// the layout's first-seen sequence.
+	before := engine.Export()
+	if _, err := projector.Project(input, order); err != nil {
+		t.Fatalf("Project unchanged input: %v", err)
+	}
+	if after := engine.Export(); !reflect.DeepEqual(after, before) {
+		t.Fatal("unchanged input changed the layout state")
+	}
+
 	second := syncTestInput()
 	second.Pods = append(second.Pods, secondSyncPod("pod-uid-2", "web-abc-2", "rs-uid"))
 	order = append(order, FirstSeenObject{Kind: model.KindPod, Namespace: "demo", Name: "web-abc-2", UID: "pod-uid-2"})
@@ -79,16 +90,56 @@ func TestProjectorWiresModelThroughLayoutAndRender(t *testing.T) {
 		t.Fatalf("Project after removal: %v", err)
 	}
 	foundOld, foundNew := false, false
+	var survivingPosition struct{ X, Y float64 }
 	for _, entity := range shrunk.Entities {
 		switch entity.Key {
 		case "pod/pod-uid":
 			foundOld = true
 		case "pod/pod-uid-2":
 			foundNew = true
+			survivingPosition.X, survivingPosition.Y = entity.Pos.X, entity.Pos.Y
 		}
 	}
 	if foundOld || !foundNew {
 		t.Fatalf("after removal old pod=%v new pod=%v", foundOld, foundNew)
+	}
+	for _, entity := range updated.Entities {
+		if entity.Key == "pod/pod-uid-2" && (entity.Pos.X != survivingPosition.X || entity.Pos.Y != survivingPosition.Y) {
+			t.Fatalf("surviving pod moved from %+v to %+v after deletion", entity.Pos, survivingPosition)
+		}
+	}
+}
+
+func TestProjectorKeepsCanonicalWorkloadUID(t *testing.T) {
+	engine, err := layout.New(layout.DefaultConfig())
+	if err != nil {
+		t.Fatalf("layout.New: %v", err)
+	}
+	projector := NewProjector("kind-dev", "Kind Dev", engine)
+	input := syncTestInput()
+	input.Deployments[0].UID = types.UID("dep-new")
+	input.ReplicaSets[0].UID = types.UID("rs-old")
+	input.ReplicaSets[0].OwnerReferences[0].UID = types.UID("dep-old")
+	input.Pods[0].OwnerReferences[0].UID = types.UID("rs-old")
+
+	world, err := projector.Project(input, []FirstSeenObject{
+		{Kind: model.KindNamespace, Name: "demo", UID: "ns-uid"},
+		{Kind: model.KindNode, Name: "node-a", UID: "node-uid"},
+		{Kind: model.KindDeployment, Namespace: "demo", Name: "web", UID: "dep-new"},
+		{Kind: model.KindReplicaSet, Namespace: "demo", Name: "web-abc", UID: "rs-old"},
+		{Kind: model.KindPod, Namespace: "demo", Name: "web-abc-1", UID: "pod-uid"},
+	})
+	if err != nil {
+		t.Fatalf("Project: %v", err)
+	}
+	foundHeader := false
+	for _, entity := range world.Entities {
+		if entity.Key == "deployment/dep-new" {
+			foundHeader = true
+		}
+	}
+	if !foundHeader {
+		t.Fatal("stale pod owner UID hid the current Deployment header")
 	}
 }
 
