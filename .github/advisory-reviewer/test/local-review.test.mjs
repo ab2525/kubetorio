@@ -407,6 +407,40 @@ setTimeout(() => {}, 60_000);
   }
 });
 
+test("local review keeps the end of a large Pi stderr log", () => {
+  const { dir } = makeRepo();
+  const agentDir = tempDir("kubetorio-local-review-agent-");
+  const out = tempDir("kubetorio-local-review-stderr-");
+  const marker = "UNIQUE_FINAL_AUTH_ERROR_MARKER";
+  const fakePi = join(out, "fake-pi.mjs");
+  writeFileSync(fakePi, `
+import { writeSync } from "node:fs";
+writeSync(2, "x".repeat(70 * 1024) + "\\n${marker}\\n");
+process.exit(1);
+`);
+  writeFileSync(join(dir, "tracked.txt"), "two\n");
+
+  try {
+    const run = spawnSync(process.execPath, [localReview, "--base", "HEAD"], {
+      cwd: dir,
+      env: {
+        ...process.env,
+        PI_CLI: fakePi,
+        PI_CODING_AGENT_DIR: agentDir,
+      },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.equal(run.status, 1);
+    assert.match(run.stderr, new RegExp(marker));
+    assert.match(run.stderr, /not a code finding/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(agentDir, { recursive: true, force: true });
+    rmSync(out, { recursive: true, force: true });
+  }
+});
+
 test("local review prints a valid review and treats auth failure as infrastructure", () => {
   const { dir } = makeRepo();
   const agentDir = tempDir("kubetorio-local-review-agent-");
