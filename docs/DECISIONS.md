@@ -4,6 +4,41 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-20 — KUB-44: informers for core workload kinds
+
+- **Config.** `bridge/internal/kube` loads one spec 8.4 context from the
+  `contexts` list. An omitted `mode` defaults to `observe`; the other spec
+  modes (`dryrun`, `operate`) are accepted for later milestones. A leading
+  `~/` in `kubeconfig` expands to the user's home; an empty kubeconfig uses
+  the standard client-go loading rules. Other spec 8.4 sections are decoded
+  and ignored so a complete config stays valid as later tickets add fields.
+- **Read-only observe credentials.** `ContextConfig.ReadOnly()` is true only
+  for observe. In that mode `NewClient` wraps the REST transport so only GET
+  requests leave the process (Kubernetes get, list and watch), even if the
+  kubeconfig credentials allow more. `deploy/rbac/observe.yaml` provides the
+  matching ServiceAccount, ClusterRole and binding with exactly
+  `get/list/watch` on namespaces, nodes, pods, deployments, replicasets,
+  statefulsets, daemonsets, jobs and cronjobs; no secrets and no mutating
+  verbs. Dry-run and operate are intentionally not read-only.
+- **Informer set.** `NewSet` owns one `SharedInformerFactory` (no periodic
+  resync) for Namespace, Node, Pod, Deployment, ReplicaSet, StatefulSet,
+  DaemonSet, Job and CronJob. `Start` is non-blocking and
+  `WaitForCacheSync` reports which caches did not sync.
+- **First-seen order.** The informer handlers use client-go's
+  `OnAdd(obj, isInInitialList)` flag, so initial-list and later arrivals are
+  distinguished by the informer itself rather than by timing. `FirstSeen`
+  keeps the first sighting only, sorts initial entries by creation
+  timestamp, namespace, name (kind and UID are deterministic tie-breakers), and appends later
+  arrivals in arrival order (spec 5.3). Deletion forgets the entry so a
+  recreated object gets a fresh first sighting.
+- **Dependencies.** `k8s.io/api`, `k8s.io/apimachinery` and
+  `k8s.io/client-go` are pinned to **v0.27.4**, which builds with the
+  repository's Go 1.21 toolchain and exposes the initial-list flag. The
+  client-go choice itself is ADR 0001, not a new dependency decision.
+- **Tests.** Fake clientsets cover all nine informers, initial-list ordering,
+  later arrivals, config defaults, the read-only transport, and the RBAC
+  manifest's exact verb/resource set.
+
 ## 2026-12-05 — KUB-40: mod outbox and /kt-poll
 
 - **Outbox.** `on_player_joined_game` and `on_player_left_game` append

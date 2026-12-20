@@ -1,0 +1,43 @@
+# Read-only identity for a bridge context in observe mode (spec 8.4, 9).
+# The bridge's informers only need get/list/watch on the M2 kinds. Secrets
+# and every mutating verb are deliberately absent.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: kubetorio
+  labels:
+    app.kubernetes.io/managed-by: kubetorio
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kubetorio-bridge
+  namespace: kubetorio
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubetorio-observe
+rules:
+  - apiGroups: [""]
+    resources: ["namespaces", "nodes", "pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubetorio-observe
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubetorio-observe
+subjects:
+  - kind: ServiceAccount
+    name: kubetorio-bridge
+    namespace: kubetorio
