@@ -87,7 +87,12 @@ script.on_init(function()
     local entities = {
       { name = "kt-node", kind = "simple-entity-with-owner" },
       { name = "kt-pod", kind = "assembling-machine" },
+      { name = "kt-pod-1", kind = "assembling-machine" },
+      { name = "kt-pod-2", kind = "assembling-machine" },
+      { name = "kt-pod-3", kind = "assembling-machine" },
+      { name = "kt-job", kind = "assembling-machine" },
       { name = "kt-workload-header", kind = "simple-entity-with-owner" },
+      { name = "kt-cronjob-header", kind = "simple-entity-with-owner" },
       { name = "kt-service-hub", kind = "simple-entity-with-owner" },
       { name = "kt-belt", kind = "transport-belt" },
       { name = "kt-inserter", kind = "inserter" },
@@ -144,6 +149,7 @@ script.on_init(function()
       "kt-badge-waiting",
       "kt-badge-image-error",
       "kt-badge-crash-loop",
+      "kt-badge-clock",
       "kt-badge-terminating",
       "kt-badge-succeeded",
       "kt-badge-failed",
@@ -206,7 +212,7 @@ script.on_event(defines.events.on_tick, function(event)
     end
   elseif event.tick == 40 then
     if #failures == 0 then
-      print("KT_PROTO_OK 9 entities, 3 tiles, 12 badges, tools, setting and pod animation")
+      print("KT_PROTO_OK 14 entities, 3 tiles, 13 badges, tools, setting and pod animation")
     else
       print("KT_PROTO_FAILED " .. #failures .. " check(s)")
     end

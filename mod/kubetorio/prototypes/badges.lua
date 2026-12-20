@@ -9,6 +9,7 @@ local badges = {
   ["kt-badge-waiting"] = "__base__/graphics/icons/signal/signal-hourglass.png",
   ["kt-badge-image-error"] = "__base__/graphics/icons/signal/signal-exclamation-mark.png",
   ["kt-badge-crash-loop"] = "__base__/graphics/icons/signal/signal-fire.png",
+  ["kt-badge-clock"] = "__base__/graphics/icons/signal/signal-clock.png",
   ["kt-badge-terminating"] = "__base__/graphics/icons/signal/signal-recycle.png",
   ["kt-badge-succeeded"] = "__base__/graphics/icons/signal/signal-checked-green.png",
   ["kt-badge-failed"] = "__base__/graphics/icons/signal/signal-deny.png",

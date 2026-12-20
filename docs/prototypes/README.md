@@ -51,7 +51,12 @@ The clones keep vanilla transitions and walking behavior but have no
 | Prototype | Type | Vanilla source | Notes |
 |---|---|---|---|
 | `kt-workload-header` | `simple-entity-with-owner` | `assembling-machine-1` | Static header at the start of an assembly line. |
-| `kt-pod` | `assembling-machine` | `assembling-machine-2` | S4 variant (a): void energy source, fixed hidden recipe. |
+| `kt-cronjob-header` | `simple-entity-with-owner` | `assembling-machine-1` | CronJob header; the bridge supplies the `clock` badge and schedule label. |
+| `kt-pod` | `assembling-machine` | `assembling-machine-2` | Tier-2 alias kept for fixture compatibility. |
+| `kt-pod-1` | `assembling-machine` | `assembling-machine-1` | Pod graphic tier 1 (CPU request up to one core). |
+| `kt-pod-2` | `assembling-machine` | `assembling-machine-2` | Pod graphic tier 2 (over one, up to two cores). |
+| `kt-pod-3` | `assembling-machine` | `assembling-machine-3` | Pod graphic tier 3 (over two cores). |
+| `kt-job` | `assembling-machine` | `assembling-machine-1` | One-shot Job machine; bridge status drives completion. |
 | `kt-service-hub` | `simple-entity-with-owner` | `roboport` | Static hub for a Service's feed belt. |
 | `kt-belt` | `transport-belt` | `transport-belt` | Native belt animation; no underground/upgrade links. |
 | `kt-inserter` | `inserter` | `inserter` | Native inserter animation with a void energy source. |
@@ -62,6 +67,12 @@ machine uses `fixed_recipe`, so it crafts continuously without input or
 output. The native working animation needs no per-tick Lua. Later phases set
 `disabled_by_script`, which freezes both the animation and
 `crafting_progress`; the prototype test checks both behaviours.
+
+The tiered `kt-pod-1`, `kt-pod-2` and `kt-pod-3` prototypes share that same
+recipe and footprint. `internal/render` selects the tier from the pod's
+effective CPU request; `kt-job` reuses the machinery for a one-shot Job. The
+CronJob header uses `kt-cronjob-header` and carries the bridge-formatted
+schedule and `clock` badge.
 
 ## Visual quick-reference
 
@@ -101,6 +112,7 @@ half size for world overlays. They reference base-game signal icons.
 | `kt-badge-waiting` | hourglass | Pending, pulling or creating. |
 | `kt-badge-image-error` | exclamation mark | `ImagePullBackOff` / `ErrImagePull`. |
 | `kt-badge-crash-loop` | fire | `CrashLoopBackOff`. |
+| `kt-badge-clock` | clock | CronJob schedule header. |
 | `kt-badge-terminating` | recycle | Terminating / deconstruction. |
 | `kt-badge-succeeded` | green check | Succeeded. |
 | `kt-badge-failed` | deny | Failed. |
