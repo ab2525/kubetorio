@@ -32,15 +32,47 @@ type Tint struct {
 
 // Entity is one tracked world entity in the oracle.
 type Entity struct {
-	Key      string            `json:"key"`
-	Proto    string            `json:"proto"`
-	Position Position          `json:"position"`
-	Status   string            `json:"status"`
-	Badges   []string          `json:"badges"`
-	Gen      uint64            `json:"gen,omitempty"`
-	Label    string            `json:"label,omitempty"`
-	Dir      int               `json:"dir,omitempty"`
-	Tags     map[string]string `json:"tags,omitempty"`
+	Key        string            `json:"key"`
+	Proto      string            `json:"proto"`
+	Position   Position          `json:"position"`
+	Status     string            `json:"status"`
+	Badges     []string          `json:"badges"`
+	Gen        uint64            `json:"gen,omitempty"`
+	Label      string            `json:"label,omitempty"`
+	Dir        int               `json:"dir,omitempty"`
+	Tags       map[string]string `json:"tags,omitempty"`
+	Tint       *Tint             `json:"tint,omitempty"`
+	Appearance *Appearance       `json:"appearance,omitempty"`
+}
+
+// Appearance is the mod's visual treatment of an entity, as exposed by
+// /kt-dump so headless tests can assert what a player would see.
+type Appearance struct {
+	Mode             string              `json:"mode"`
+	Working          bool                `json:"working"`
+	Ghost            bool                `json:"ghost"`
+	Tinted           bool                `json:"tinted"`
+	Tint             *Tint               `json:"tint,omitempty"`
+	Deconstructing   bool                `json:"deconstructing"`
+	Fire             bool                `json:"fire"`
+	Explosion        bool                `json:"explosion"`
+	Explosions       int                 `json:"explosions"`
+	RestartCount     int                 `json:"restart_count"`
+	BadgeSprites     []string            `json:"badge_sprites"`
+	NativeStatus     int                 `json:"native_status"`
+	DisabledByScript bool                `json:"disabled_by_script"`
+	RenderIDs        AppearanceRenderIDs `json:"render_ids"`
+}
+
+// AppearanceRenderIDs proves the visual objects exist without making their
+// process-local ids part of oracle equality.
+type AppearanceRenderIDs struct {
+	Badges  []uint64 `json:"badges"`
+	Tint    uint64   `json:"tint"`
+	Dark    uint64   `json:"dark"`
+	Restart uint64   `json:"restart"`
+	Ghost   bool     `json:"ghost"`
+	Fire    bool     `json:"fire"`
 }
 
 // Link is one rendered line between two entity keys.
@@ -433,8 +465,33 @@ func compareEntity(got, want Entity) error {
 		return fmt.Errorf("badges = %v, want %v", got.Badges, want.Badges)
 	case !equalStringMap(got.Tags, want.Tags):
 		return fmt.Errorf("tags = %v, want %v", got.Tags, want.Tags)
+	case want.Tint != nil && !equalTint(got.Tint, want.Tint):
+		return fmt.Errorf("tint = %+v, want %+v", got.Tint, want.Tint)
+	case want.Appearance != nil && !equalAppearance(got.Appearance, want.Appearance):
+		return fmt.Errorf("appearance = %+v, want %+v", got.Appearance, want.Appearance)
 	}
 	return nil
+}
+
+// equalAppearance compares the semantic visual state, not the process-local
+// render-object ids or nil-versus-empty collection encodings.
+func equalAppearance(a, b *Appearance) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Mode == b.Mode &&
+		a.Working == b.Working &&
+		a.Ghost == b.Ghost &&
+		a.Tinted == b.Tinted &&
+		equalTint(a.Tint, b.Tint) &&
+		a.Deconstructing == b.Deconstructing &&
+		a.Fire == b.Fire &&
+		a.Explosion == b.Explosion &&
+		a.Explosions == b.Explosions &&
+		a.RestartCount == b.RestartCount &&
+		equalStrings(a.BadgeSprites, b.BadgeSprites) &&
+		a.NativeStatus == b.NativeStatus &&
+		a.DisabledByScript == b.DisabledByScript
 }
 
 func compareZone(got, want Zone) error {

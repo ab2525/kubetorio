@@ -97,6 +97,12 @@ an M1 gate sign-off.
 | `kt-chest-secret` | `container` | `steel-chest` | Secret. |
 | `kt-tank` | `storage-tank` | `storage-tank` | PersistentVolumeClaim; starts empty. |
 
+## Cosmetic effects
+
+| Prototype | Type | Use |
+|---|---|---|
+| `kt-cosmetic-fire` | `fire` | `CrashLoopBackOff` flame. It clones the vanilla fire animation with zero damage, no spread, smoke, burnt patches or pollution, and a long lifetime; the mod owns and removes it as the badge changes. |
+
 ## Badge sprites
 
 ![Kubetorio badge sprite sheet](badges.png)
@@ -119,6 +125,7 @@ half size for world overlays. They reference base-game signal icons.
 | `kt-badge-disconnected` | no entry | Node NotReady / Unknown. |
 | `kt-badge-container` | stack size | Container count marker. |
 | `kt-badge-oom` | skull | OOMKilled (last termination). |
+| `kt-badge-new-revision` | star | New-revision pod during a rollout; the mod also tints the machine. |
 
 ## Player tools (stubs)
 

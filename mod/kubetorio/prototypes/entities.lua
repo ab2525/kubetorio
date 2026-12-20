@@ -122,6 +122,33 @@ local tank = util.clone_entity("storage-tank", "storage-tank", "kt-tank", 0.5)
 tank.icon = "__base__/graphics/icons/storage-tank.png"
 entities[#entities + 1] = tank
 
+-- Cosmetic fire used by the CrashLoopBackOff appearance. It keeps the
+-- vanilla flame animation but cannot damage, spread, smoke or pollute, and
+-- lives long enough to be a persistent state overlay rather than a combat
+-- effect. The mod owns its lifetime and destroys it when the badge clears.
+local fire = table.deepcopy(data.raw.fire["fire-flame"])
+fire.name = "kt-cosmetic-fire"
+fire.flags = { "placeable-off-grid", "not-on-map", "not-deconstructable" }
+fire.hidden = true
+fire.damage_per_tick = { amount = 0, type = "fire" }
+fire.maximum_spread_count = 0
+fire.spread_delay = 0
+fire.spread_delay_deviation = 0
+fire.spawn_entity = nil
+fire.emissions_per_second = nil
+fire.initial_lifetime = 2000000000
+fire.maximum_lifetime = 2000000000
+fire.lifetime_increase_by = 0
+fire.lifetime_increase_cooldown = 0
+fire.fade_in_duration = 0
+fire.fade_out_duration = 0
+fire.smoke = nil
+fire.smoke_source_pictures = nil
+fire.burnt_patch_pictures = nil
+fire.burnt_patch_lifetime = 0
+fire.on_damage_tick_effect = nil
+entities[#entities + 1] = fire
+
 data:extend({
   {
     type = "recipe-category",

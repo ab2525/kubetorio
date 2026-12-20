@@ -111,3 +111,36 @@ func TestCompareTreatsNilAndEmptyCollectionsAsEqual(t *testing.T) {
 		t.Fatalf("Compare: %v", err)
 	}
 }
+
+func TestCompareAppearanceIgnoresRenderIDs(t *testing.T) {
+	got := Snapshot{
+		Ctx: "c",
+		Entities: map[string]Entity{
+			"pod/a": {
+				Key: "pod/a",
+				Appearance: &Appearance{
+					Mode:         "idle",
+					BadgeSprites: []string{},
+					RenderIDs:    AppearanceRenderIDs{Badges: []uint64{1, 2}, Fire: true},
+				},
+			},
+		},
+	}
+	want := Snapshot{
+		Ctx: "c",
+		Entities: map[string]Entity{
+			"pod/a": {
+				Key:        "pod/a",
+				Appearance: &Appearance{Mode: "idle"},
+			},
+		},
+	}
+	if err := Compare(got, want); err != nil {
+		t.Fatalf("Compare with different render ids: %v", err)
+	}
+
+	want.Entities["pod/a"].Appearance.Fire = true
+	if err := Compare(got, want); err == nil {
+		t.Fatal("Compare must still notice semantic appearance changes")
+	}
+}
