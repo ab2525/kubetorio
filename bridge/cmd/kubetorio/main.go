@@ -1,7 +1,6 @@
 // Command kubetorio is the bridge between a Factorio headless server and
-// Kubernetes. It performs the /kt-hello handshake and polls the mod outbox;
-// informers, the world model and the RCON reconciler arrive with later
-// milestone tickets.
+// Kubernetes. It performs the /kt-hello handshake, polls the mod outbox and,
+// in observe mode, reconciles the rendered world from live informer state.
 package main
 
 import (
@@ -19,6 +18,7 @@ import (
 	"github.com/ab2525/kubetorio/bridge/internal/poller"
 	"github.com/ab2525/kubetorio/bridge/internal/protocol"
 	"github.com/ab2525/kubetorio/bridge/internal/rcon"
+	"github.com/ab2525/kubetorio/bridge/internal/world"
 )
 
 const version = "0.0.0-dev"
@@ -78,6 +78,7 @@ Usage:
   kubetorio                 print the bridge version
   kubetorio hello [flags]   call /kt-hello and print the JSON reply
   kubetorio run [flags]     handshake, poll events until interrupted
+                            (or, with --config, reconcile a live cluster)
   kubetorio render-fixture --fixture FILE [flags]
                             apply a YAML world fixture through /kt-apply
 
@@ -89,8 +90,13 @@ RCON flags:
                             maximum RCON packet size in bytes (default 1048586)
 
 run also accepts --poll-interval duration (env KUBETORIO_POLL_INTERVAL,
-default 250ms) and polls /kt-poll for game events. hello also accepts --wait
-duration to retry connecting until the timeout.
+default 250ms) and polls /kt-poll for game events. With --config FILE
+(env KUBETORIO_CONFIG) it runs the observe-mode informer/model/layout/render/
+world/RCON pipeline for the single configured context. --layout-store PATH
+(env KUBETORIO_LAYOUT_STORE) overrides the bbolt location, --surface-label
+sets the context surface label, and --status-debounce sets the per-entity
+status delay (default 200ms). hello also accepts --wait duration to retry
+connecting until the timeout.
 
 render-fixture reads a YAML world file (ctx, label, zones, entities, links)
 and applies it as idempotent surface.ensure, zone.upsert, ent.upsert and
@@ -141,6 +147,11 @@ func runCommand(args []string, stdout io.Writer) error {
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	addRCONFlags(fs, &opts)
 	fs.DurationVar(&opts.pollInterval, "poll-interval", envDurationOrDefault("KUBETORIO_POLL_INTERVAL", defaultPollInterval), "interval between /kt-poll calls")
+	var live liveOptions
+	fs.StringVar(&live.configPath, "config", os.Getenv("KUBETORIO_CONFIG"), "context config file; enables live observe reconciliation")
+	fs.StringVar(&live.layoutStore, "layout-store", os.Getenv("KUBETORIO_LAYOUT_STORE"), "bbolt layout store path (default: user config dir)")
+	fs.StringVar(&live.surfaceLabel, "surface-label", os.Getenv("KUBETORIO_SURFACE_LABEL"), "surface label for the context")
+	fs.DurationVar(&live.statusDebounce, "status-debounce", envDurationOrDefault("KUBETORIO_STATUS_DEBOUNCE", world.DefaultStatusDebounce), "per-entity status debounce")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -167,6 +178,11 @@ func runCommand(args []string, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "kubetorio bridge %s: mod %s %s, protocol %s\n",
 		version, hello.Mod, hello.ModVersion, hello.ProtocolVersion)
 
+	live.pollInterval = opts.pollInterval
+	if live.configPath != "" {
+		return runLive(ctx, client, hello, live, stdout)
+	}
+
 	interval := opts.pollInterval
 	if interval <= 0 {
 		interval = defaultPollInterval
@@ -176,17 +192,21 @@ func runCommand(args []string, stdout io.Writer) error {
 		Interval: interval,
 		Handle: func(events []protocol.Event) {
 			for _, event := range events {
-				raw, err := json.Marshal(event)
-				if err != nil {
-					fmt.Fprintf(stdout, "event %s: encode: %v\n", event.EventName(), err)
-					continue
-				}
-				fmt.Fprintln(stdout, string(raw))
+				printEvent(stdout, event)
 			}
 		},
 	}
 	fmt.Fprintf(stdout, "polling %s every %s\n", poller.PollCommand, interval)
 	return eventPoller.Run(ctx)
+}
+
+func printEvent(w io.Writer, event protocol.Event) {
+	raw, err := json.Marshal(event)
+	if err != nil {
+		fmt.Fprintf(w, "event %s: encode: %v\n", event.EventName(), err)
+		return
+	}
+	fmt.Fprintln(w, string(raw))
 }
 
 func renderFixtureCommand(args []string, stdout io.Writer) error {
