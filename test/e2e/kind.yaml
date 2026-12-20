@@ -1,0 +1,10 @@
+# kind cluster for the live read-only e2e harness (KUB-51).
+#
+# The node image is pinned here and in test/e2e/e2e_test.go; the kind CLI
+# version is pinned in the CI workflow and docs/DECISIONS.md. A worker keeps
+# workload pods off the control plane and gives the Node Yard two buildings.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+  - role: worker

@@ -1,0 +1,53 @@
+# Live read-only e2e stack: kind API server (created by the harness) +
+# headless Factorio + the bridge. kind itself is a CLI/bootstrapper, so the
+# harness runs `kind create cluster` before `docker compose up`; the compose
+# services below join the resulting kind Docker network. The bridge shares
+# Factorio's network namespace so RCON stays on loopback, and Factorio joins
+# the kind network so the bridge can reach the API server.
+name: kubetorio-e2e
+
+services:
+  factorio:
+    image: ${KUBETORIO_FACTORIO_IMAGE:-kubetorio-factorio:dev}
+    platform: linux/amd64
+    environment:
+      RCON_BIND: 0.0.0.0:27015
+      RCON_PASSWORD: ${KUBETORIO_RCON_PASSWORD:-kubetorio}
+      GAME_PASSWORD: ${GAME_PASSWORD:-kubetorio}
+    ports:
+      - "127.0.0.1:${KUBETORIO_E2E_RCON_PORT:-27015}:27015"
+    volumes:
+      - "${KUBETORIO_MOD_ZIP}:/opt/factorio/mods/kubetorio_${KUBETORIO_MOD_VERSION}.zip:ro"
+      - "${KUBETORIO_E2E_DATA}/saves:/opt/factorio/saves"
+    networks:
+      - default
+      - kind
+    restart: "no"
+
+  bridge:
+    # The harness cross-compiles the bridge on the host and mounts it. Building
+    # Go inside an emulated amd64 container is very slow on Apple Silicon.
+    image: alpine:3.20
+    platform: linux/amd64
+    entrypoint: ["/usr/local/bin/kubetorio"]
+    network_mode: service:factorio
+    depends_on:
+      - factorio
+    environment:
+      KUBETORIO_RCON_ADDR: 127.0.0.1:27015
+      KUBETORIO_RCON_PASSWORD: ${KUBETORIO_RCON_PASSWORD:-kubetorio}
+      KUBETORIO_CONFIG: /etc/kubetorio/config.yaml
+      KUBETORIO_LAYOUT_STORE: /var/lib/kubetorio/layout.db
+      KUBETORIO_SURFACE_LABEL: kind-e2e
+      KUBETORIO_STATUS_DEBOUNCE: 200ms
+    volumes:
+      - "${KUBETORIO_E2E_BRIDGE_BINARY}:/usr/local/bin/kubetorio:ro"
+      - "${KUBETORIO_E2E_DATA}/config:/etc/kubetorio:ro"
+      - "${KUBETORIO_E2E_DATA}/layout:/var/lib/kubetorio"
+    command: ["run"]
+    restart: "no"
+
+networks:
+  kind:
+    external: true
+    name: ${KUBETORIO_E2E_KIND_NETWORK:-kind}

@@ -4,6 +4,43 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-20 — KUB-51: kind e2e harness and live read-only scenarios
+
+- **Harness.** `test/e2e` is now also a Go module
+  (`github.com/ab2525/kubetorio/bridge/e2e`, nested so it can import the
+  bridge's `internal/oracle`/`internal/rcon`). `make e2e-live` builds the mod,
+  pinned server image and a linux/amd64 bridge binary, creates a kind cluster,
+  starts `test/e2e/compose.yaml` (headless Factorio + bridge on the kind Docker
+  network) and runs `TestLiveReadOnly`. Scenario entry points live in
+  `test/e2e/scenarios/*.sh`; the Go tests apply the manifests, poll
+  `/kt-dump`, and compare layout signatures.
+- **Pins.** kind **v0.33.0** (CI binary SHA-256
+  `aee6151561422756b764a4ae28e7f44cda5af5a9eead3cc9985112b1de8d8e0d`),
+  `kindest/node:v1.31.0`, and kubectl **v1.31.0** (SHA-256
+  `7c27adc64a84d1c0cc3dcf7bf4b6e916cc00f3f576a2dbac51b318d926032437`).
+  This resolves the "not pinned yet" note in the KUB-33 entry. Scenario images
+  (`busybox:1.36`, `busybox:1.37`) are rebuilt as local single-platform tags
+  and `kind load`ed; loading Docker Hub's multi-platform manifest directly
+  fails with newer kind/containerd ("content digest not found").
+- **Scenarios.** Scale up/down, delete-pod replacement in a free slot,
+  rolling-update tint turnover, bridge restart with no movement, fresh save
+  with the same layout, deleted layout store rebuilt from `/kt-dump` with no
+  movement, and two cold starts producing identical layouts. Scale latency is
+  measured from the Kubernetes API observation of the new pod set to the
+  matching `/kt-dump`, which is the §10 "cluster event to visible" budget;
+  kubectl-to-world time is logged separately because ReplicaSet creation and
+  termination are not bridge latency.
+- **Rebuild fix.** The M2 gate exposed a lost-store bug: the renderer keys
+  namespace zones `namespace/<uid>` while `RebuildFromDump` treated the id
+  suffix as the namespace name, so a real dump failed with "references
+  namespace ... with no district zone". `districtZoneIdentity` now uses the
+  zone label when the suffix is a UID (hand-written name ids are unchanged).
+  A regression test rebuilds a dump whose zone ids are UID-based.
+- **CI.** The `live-e2e` job installs the pinned tools and runs
+  `make e2e-live FACTORIO_IMAGE=kubetorio-factorio:ci`. Failure logs include
+  the compose services and the cluster pod list; `KUBETORIO_E2E_KEEP=1`
+  leaves a local stack running for debugging.
+
 ## 2026-12-20 — KUB-50: world reconciler, debounce and resync
 
 - **Observed mirror.** `bridge/internal/world` keys the acknowledged mirror

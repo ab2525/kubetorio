@@ -17,8 +17,13 @@ RCON_PASSWORD ?= kubetorio
 GAME_PASSWORD ?= kubetorio
 KIND_CLUSTER ?= kubetorio
 BASE ?= main
+# Live e2e harness pins. Keep the node image in sync with test/e2e/harness_test.go
+# and docs/DECISIONS.md.
+KIND_NODE_IMAGE ?= kindest/node:v1.31.0
+E2E_BRIDGE_BIN := $(DIST_DIR)/kubetorio-linux-amd64
+E2E_RUN ?= TestLiveReadOnly
 
-.PHONY: build test lint fmt mod-zip image dev e2e protocol-docs review visual-guide
+.PHONY: build test lint fmt mod-zip image dev e2e e2e-live protocol-docs review visual-guide
 
 build:
 	cd $(BRIDGE_DIR) && $(GO) build -o bin/kubetorio ./cmd/kubetorio
@@ -29,9 +34,12 @@ test:
 lint:
 	@cd $(BRIDGE_DIR) && files="$$(gofmt -l .)" && if [ -n "$$files" ]; then printf 'gofmt needed:\n%s\n' "$$files"; exit 1; fi
 	cd $(BRIDGE_DIR) && $(GO) vet ./...
+	@cd test/e2e && files="$$(gofmt -l .)" && if [ -n "$$files" ]; then printf 'gofmt needed:\n%s\n' "$$files"; exit 1; fi
+	cd test/e2e && $(GO) vet ./...
 
 fmt:
 	cd $(BRIDGE_DIR) && gofmt -w .
+	cd test/e2e && gofmt -w .
 
 protocol-docs:
 	cd $(BRIDGE_DIR) && $(GO) generate ./internal/protocol
@@ -59,6 +67,19 @@ e2e: build mod-zip image
 	cd $(BRIDGE_DIR) && KUBETORIO_FACTORIO_IMAGE="$(FACTORIO_IMAGE)" \
 		KUBETORIO_MOD_ZIP="../$(MOD_ZIP)" \
 		$(GO) test ./internal/headless -run 'TestHeadless' -count=1 -v
+
+# Live M2 scenarios: kind + headless Factorio + bridge. The harness creates
+# the kind cluster, starts test/e2e/compose.yaml, and runs the scenario tests.
+e2e-live: mod-zip image
+	@command -v kind >/dev/null 2>&1 || { echo "kind is required for make e2e-live"; exit 1; }
+	@command -v kubectl >/dev/null 2>&1 || { echo "kubectl is required for make e2e-live"; exit 1; }
+	cd $(BRIDGE_DIR) && GOOS=linux GOARCH=amd64 $(GO) build -o ../$(E2E_BRIDGE_BIN) ./cmd/kubetorio
+	cd test/e2e && KUBETORIO_E2E=1 \
+		KUBETORIO_FACTORIO_IMAGE="$(FACTORIO_IMAGE)" \
+		KUBETORIO_MOD_ZIP="$(abspath $(MOD_ZIP))" \
+		KUBETORIO_E2E_BRIDGE_BINARY="$(abspath $(E2E_BRIDGE_BIN))" \
+		KUBETORIO_KIND_NODE_IMAGE="$(KIND_NODE_IMAGE)" \
+		$(GO) test -count=1 -v -timeout 25m -run '$(E2E_RUN)' ./...
 
 dev: mod-zip
 	@command -v docker >/dev/null 2>&1 || { echo "docker is required for make dev"; exit 1; }

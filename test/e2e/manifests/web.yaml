@@ -1,0 +1,31 @@
+# Scenario workload. The readiness delay keeps old and new ReplicaSets
+# coexisting long enough for the rolling-update scenario to observe the
+# new-revision tint; it does not affect the other scenarios.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: kubetorio-e2e
+  labels:
+    app: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: web
+  template:
+    metadata:
+      labels:
+        app: web
+    spec:
+      terminationGracePeriodSeconds: 0
+      containers:
+        - name: web
+          image: kubetorio-e2e-busybox:1.36
+          command: ["/bin/sh", "-c", "sleep 5; touch /tmp/ready; sleep 3600"]
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-c", "test -f /tmp/ready"]
+            periodSeconds: 1
+          ports:
+            - containerPort: 80
