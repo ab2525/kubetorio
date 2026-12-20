@@ -289,7 +289,9 @@
       "dir": 0,
       "label": "Pod/migrate-0 @ node-a",
       "status": "succeeded",
-      "badges": [],
+      "badges": [
+        "succeeded"
+      ],
       "tags": {
         "containers": "1",
         "cpu_request_milli": "100",
@@ -315,7 +317,9 @@
       "dir": 0,
       "label": "Pod/loose @ node-b",
       "status": "pending",
-      "badges": [],
+      "badges": [
+        "waiting"
+      ],
       "tags": {
         "containers": "1",
         "cpu_request_milli": "500",

@@ -46,6 +46,49 @@ local LINK_STYLES = {
 
 local PLAYER_BUILD_MESSAGE = "Kubetorio: player-built entities are removed; only recognized kt-* ghosts may be placed."
 
+-- Pod status badges are semantic strings from the bridge. The mod owns the
+-- sprite/effect each one produces; the bridge never names a Factorio sprite.
+local BADGE_SPRITES = {
+  ["ready"] = "kt-badge-ready",
+  ["not-ready"] = "kt-badge-not-ready",
+  ["pending"] = "kt-badge-pending",
+  ["waiting"] = "kt-badge-waiting",
+  ["image-error"] = "kt-badge-image-error",
+  ["crash-loop"] = "kt-badge-crash-loop",
+  ["terminating"] = "kt-badge-terminating",
+  ["succeeded"] = "kt-badge-succeeded",
+  ["failed"] = "kt-badge-failed",
+  ["disconnected"] = "kt-badge-disconnected",
+  ["clock"] = "kt-badge-clock",
+  ["oom"] = "kt-badge-oom",
+  ["new-revision"] = "kt-badge-new-revision",
+  ["container"] = "kt-badge-container",
+}
+
+local IDLE_BADGES = {
+  ["not-ready"] = true,
+  ["pending"] = true,
+  ["waiting"] = true,
+  ["image-error"] = true,
+  ["crash-loop"] = true,
+}
+
+-- entity-ghost rejects script-only prototypes with no build item, so ghost
+-- the vanilla assembler that supplied each kt pod tier's graphics.
+local GHOST_INNER_NAMES = {
+  ["kt-pod"] = "assembling-machine-2",
+  ["kt-pod-1"] = "assembling-machine-1",
+  ["kt-pod-2"] = "assembling-machine-2",
+  ["kt-pod-3"] = "assembling-machine-3",
+  ["kt-job"] = "assembling-machine-1",
+}
+
+-- Rollout tint: new-revision pods are washed with this colour so a rolling
+-- workload visibly turns over from left to right.
+local NEW_REVISION_TINT = { r = 0.2, g = 0.8, b = 1.0, a = 0.28 }
+
+local entity_appearance_dump
+
 -- helpers.table_to_json renders an empty Lua table as {}, so the oracle uses
 -- a small JSON writer with explicit array and null markers. That keeps empty
 -- entity, zone and badge collections stable as [] for the Go parser.
@@ -270,6 +313,7 @@ local function entity_dump(key, record)
     return nil
   end
 
+  local appearance = entity_appearance_dump(record)
   return {
     key = key,
     proto = record.proto or entity.name,
@@ -282,6 +326,8 @@ local function entity_dump(key, record)
     label = record.label,
     dir = record.dir,
     tags = record.tags,
+    tint = appearance.tint,
+    appearance = appearance,
   }
 end
 
@@ -1177,6 +1223,305 @@ local function handle_zone_remove(op)
   return true
 end
 
+local function badge_set(badges)
+  local set = {}
+  for _, badge in ipairs(badges or {}) do
+    set[badge] = true
+  end
+  return set
+end
+
+local function badge_sprite_name(badge)
+  if BADGE_SPRITES[badge] ~= nil then
+    return BADGE_SPRITES[badge]
+  end
+  if badge:match("^containers%-%d+$") then
+    return "kt-badge-container"
+  end
+  return nil
+end
+
+local function restart_count_from_badges(badges)
+  local count = 0
+  for _, badge in ipairs(badges or {}) do
+    local value = badge:match("^restarts%-(%d+)$")
+    if value ~= nil then
+      count = tonumber(value) or 0
+    end
+  end
+  return count
+end
+
+local function valid_visual_entity(entity)
+  return entity ~= nil and entity.valid
+end
+
+-- clear_entity_appearance removes only the cosmetic objects owned by the
+-- appearance layer. The record's one-off effect counters live in
+-- effect_state and survive a redraw, so a moving pod cannot explode twice
+-- for the same OOM observation.
+local function clear_entity_appearance(record)
+  if record == nil then
+    return
+  end
+  local appearance = record.appearance
+  if appearance ~= nil then
+    for _, id in ipairs(appearance.badge_render_ids or {}) do
+      destroy_render(id)
+    end
+    destroy_render(appearance.tint_render_id)
+    destroy_render(appearance.dark_render_id)
+    destroy_render(appearance.restart_render_id)
+    if valid_visual_entity(appearance.ghost_entity) then
+      appearance.ghost_entity.destroy()
+    end
+    if valid_visual_entity(appearance.fire_entity) then
+      appearance.fire_entity.destroy()
+    end
+    record.appearance = nil
+  end
+  if valid_visual_entity(record.entity) then
+    pcall(function()
+      record.entity.disabled_by_script = false
+    end)
+  end
+end
+
+local function draw_pod_tint(entity, tint)
+  if not valid_visual_entity(entity) then
+    return nil
+  end
+  local ok, object = pcall(function()
+    return rendering.draw_rectangle({
+      surface = entity.surface,
+      left_top = { entity = entity, offset = { -1.5, -1.5 } },
+      right_bottom = { entity = entity, offset = { 1.5, 1.5 } },
+      color = tint,
+      filled = true,
+    })
+  end)
+  if ok and object ~= nil then
+    return object.id
+  end
+  return nil
+end
+
+local function create_appearance_entity(entity, name, inner_name)
+  if not valid_visual_entity(entity) then
+    return nil
+  end
+  local params = {
+    name = name,
+    position = entity.position,
+    force = entity.force,
+    raise_built = false,
+    create_build_effect_smoke = false,
+  }
+  if inner_name ~= nil then
+    params.inner_name = inner_name
+  end
+  local ok, created = pcall(function()
+    return entity.surface.create_entity(params)
+  end)
+  if not ok then
+    return nil
+  end
+  return created
+end
+
+-- apply_entity_appearance derives the visual state from the semantic
+-- status/badges supplied by the bridge. It is deliberately idempotent: the
+-- same state leaves the existing render objects alone so /kt-dump stays
+-- byte-stable across repeated identical upserts.
+local function apply_entity_appearance(ctx, key, record)
+  local entity = record.entity
+  if not valid_visual_entity(entity) then
+    return
+  end
+
+  local badges = record.badges or {}
+  local set = badge_set(badges)
+  local signature = table.concat({
+    record.proto or "",
+    record.status or "",
+    table.concat(badges, "\0"),
+    string.format("%.3f,%.3f", entity.position.x, entity.position.y),
+  }, "|")
+  if record.appearance ~= nil and record.appearance.signature == signature then
+    return
+  end
+
+  clear_entity_appearance(record)
+  record.effect_state = record.effect_state or { explosions = 0 }
+
+  local appearance = {
+    signature = signature,
+    badge_sprites = {},
+    badge_render_ids = {},
+    explosions = record.effect_state.explosions or 0,
+  }
+  record.appearance = appearance
+
+  local machine = entity.type == "assembling-machine"
+  local mode = "idle"
+  if not machine then
+    mode = "static"
+  elseif record.status == "succeeded" or record.status == "failed" then
+    mode = "dark"
+  elseif record.status == "running" then
+    mode = "working"
+    for badge in pairs(IDLE_BADGES) do
+      if set[badge] then
+        mode = "idle"
+        break
+      end
+    end
+  end
+  appearance.mode = mode
+
+  if machine then
+    pcall(function()
+      entity.disabled_by_script = mode ~= "working"
+    end)
+  end
+
+  if mode == "dark" then
+    appearance.dark_render_id = draw_pod_tint(entity, { r = 0, g = 0, b = 0, a = 0.45 })
+  end
+
+  if set["new-revision"] then
+    appearance.tint = NEW_REVISION_TINT
+    appearance.tint_render_id = draw_pod_tint(entity, NEW_REVISION_TINT)
+  end
+
+  if set["pending"] and GHOST_INNER_NAMES[record.proto] ~= nil then
+    local ghost = create_appearance_entity(entity, "entity-ghost", GHOST_INNER_NAMES[record.proto])
+    if ghost ~= nil then
+      pcall(function()
+        ghost.destructible = false
+        ghost.minable_flag = false
+      end)
+      appearance.ghost_entity = ghost
+    end
+  end
+
+  if set["crash-loop"] then
+    appearance.fire_entity = create_appearance_entity(entity, "kt-cosmetic-fire")
+  end
+
+  if set["terminating"] then
+    -- Render-only mark. Ordering real deconstruction would let construction
+    -- robots remove a pod that Kubernetes still has.
+    appearance.deconstructing = true
+  end
+
+  local visual_badges = {}
+  for _, badge in ipairs(badges) do
+    -- OOM is a one-off effect (not a permanent icon), restart counts are
+    -- text, and new-revision is the tint above.
+    if badge ~= "oom" and badge ~= "new-revision" and not badge:match("^restarts%-%d+$") then
+      local sprite = badge_sprite_name(badge)
+      if sprite ~= nil then
+        visual_badges[#visual_badges + 1] = sprite
+      end
+    end
+  end
+
+  local count = #visual_badges
+  for index, sprite in ipairs(visual_badges) do
+    local x = (index - (count + 1) / 2) * 0.6
+    local ok, object = pcall(function()
+      return rendering.draw_sprite({
+        sprite = sprite,
+        surface = entity.surface,
+        target = { entity = entity, offset = { x, -1.5 } },
+        x_scale = 0.5,
+        y_scale = 0.5,
+      })
+    end)
+    if ok and object ~= nil then
+      appearance.badge_render_ids[#appearance.badge_render_ids + 1] = object.id
+      appearance.badge_sprites[#appearance.badge_sprites + 1] = sprite
+    end
+  end
+
+  local restarts = restart_count_from_badges(badges)
+  if set["crash-loop"] or set["oom"] then
+    appearance.restart_count = restarts
+    local ok, object = pcall(function()
+      return rendering.draw_text({
+        text = "restarts: " .. tostring(restarts),
+        surface = entity.surface,
+        target = { entity = entity, offset = { 0, -2.15 } },
+        color = { r = 1.0, g = 0.55, b = 0.2, a = 1 },
+        scale = 0.8,
+        alignment = "center",
+      })
+    end)
+    if ok and object ~= nil then
+      appearance.restart_render_id = object.id
+    end
+  end
+
+  if set["oom"] then
+    local token = tostring(restarts)
+    if record.effect_state.oom_token ~= token then
+      local explosion = create_appearance_entity(entity, "big-explosion")
+      if explosion ~= nil then
+        record.effect_state.explosions = (record.effect_state.explosions or 0) + 1
+        record.effect_state.explosion_until = game.tick + 90
+        record.effect_state.oom_token = token
+      end
+    end
+  else
+    record.effect_state.oom_token = nil
+  end
+  appearance.explosions = record.effect_state.explosions or 0
+end
+
+entity_appearance_dump = function(record)
+  local appearance = record.appearance or {}
+  local entity = record.entity
+  local entity_valid = valid_visual_entity(entity)
+  local ghost_valid = valid_visual_entity(appearance.ghost_entity)
+  local fire_valid = valid_visual_entity(appearance.fire_entity)
+  local deconstructing = appearance.deconstructing == true
+  local native_status = JSON_NULL
+  local disabled_by_script = false
+  if entity_valid then
+    native_status = entity.status
+    disabled_by_script = entity.disabled_by_script == true
+  end
+
+  local effect_state = record.effect_state or {}
+  local explosion_until = effect_state.explosion_until
+  local explosion = explosion_until ~= nil and game.tick < explosion_until
+
+  return {
+    mode = appearance.mode or "idle",
+    working = appearance.mode == "working",
+    ghost = ghost_valid,
+    tinted = appearance.tint ~= nil,
+    tint = appearance.tint or JSON_NULL,
+    deconstructing = deconstructing,
+    fire = fire_valid,
+    explosion = explosion,
+    explosions = effect_state.explosions or 0,
+    restart_count = appearance.restart_count or 0,
+    badge_sprites = json_array(appearance.badge_sprites),
+    native_status = native_status,
+    disabled_by_script = disabled_by_script,
+    render_ids = {
+      badges = json_array(appearance.badge_render_ids),
+      tint = appearance.tint_render_id or JSON_NULL,
+      dark = appearance.dark_render_id or JSON_NULL,
+      restart = appearance.restart_render_id or JSON_NULL,
+      ghost = ghost_valid,
+      fire = fire_valid,
+    },
+  }
+end
+
 local function clear_unit_tracking(record)
   if record == nil then
     return
@@ -1245,6 +1590,7 @@ local function destroy_entity_record(ctx, key)
   end
 
   detach_entity_record(ctx, key, record)
+  clear_entity_appearance(record)
   local entity = record.entity
   local position = nil
   if entity ~= nil and entity.valid then
@@ -1430,6 +1776,7 @@ local function handle_ent_upsert(op)
     entity_map[key] = record
     register_tracked_entity(ctx, key, record)
   end
+  apply_entity_appearance(ctx, key, record)
   return true
 end
 
@@ -1448,6 +1795,7 @@ local function handle_ent_status(op)
   record.status = status
   record.badges = badges
   record.gen = storage.generation[ctx] or 0
+  apply_entity_appearance(ctx, key, record)
   return true
 end
 
@@ -1703,6 +2051,7 @@ local function handle_object_destroyed(event)
   end
 
   entity_map[ref.key] = nil
+  clear_entity_appearance(record)
   clear_unit_tracking(record)
   if event.useful_id ~= nil then
     storage.by_unit[event.useful_id] = nil

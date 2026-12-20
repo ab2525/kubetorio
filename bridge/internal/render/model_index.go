@@ -28,20 +28,23 @@ type workloadData struct {
 }
 
 type modelIndex struct {
-	namespaces map[string]*corev1.Namespace
-	nodes      map[string]*corev1.Node
-	workloads  map[workloadKey]workloadData
-	podsByUID  map[types.UID]*corev1.Pod
-	podsByName map[string]*corev1.Pod
+	namespaces       map[string]*corev1.Namespace
+	nodes            map[string]*corev1.Node
+	workloads        map[workloadKey]workloadData
+	podsByUID        map[types.UID]*corev1.Pod
+	podsByName       map[string]*corev1.Pod
+	graph            *model.Graph
+	rolloutRevisions map[workloadKey]map[string]struct{}
 }
 
 func newModelIndex(input model.Input) *modelIndex {
 	index := &modelIndex{
-		namespaces: make(map[string]*corev1.Namespace, len(input.Namespaces)),
-		nodes:      make(map[string]*corev1.Node, len(input.Nodes)),
-		workloads:  make(map[workloadKey]workloadData),
-		podsByUID:  make(map[types.UID]*corev1.Pod, len(input.Pods)),
-		podsByName: make(map[string]*corev1.Pod, len(input.Pods)),
+		namespaces:       make(map[string]*corev1.Namespace, len(input.Namespaces)),
+		nodes:            make(map[string]*corev1.Node, len(input.Nodes)),
+		workloads:        make(map[workloadKey]workloadData),
+		podsByUID:        make(map[types.UID]*corev1.Pod, len(input.Pods)),
+		podsByName:       make(map[string]*corev1.Pod, len(input.Pods)),
+		rolloutRevisions: make(map[workloadKey]map[string]struct{}),
 	}
 	for _, namespace := range input.Namespaces {
 		if namespace != nil {
@@ -87,7 +90,67 @@ func newModelIndex(input model.Input) *modelIndex {
 			index.addCronJob(cronJob)
 		}
 	}
+	index.graph = model.NewGraph(input)
+	index.indexRolloutRevisions()
 	return index
+}
+
+// indexRolloutRevisions records every revision currently present per
+// workload. A workload with more than one revision is visibly rolling even
+// when its aggregate status has already caught up.
+func (ix *modelIndex) indexRolloutRevisions() {
+	if ix.graph == nil {
+		return
+	}
+	for _, pod := range ix.graph.Pods {
+		if pod.RolloutRevision == "" {
+			continue
+		}
+		key, ok := rolloutWorkload(pod.OwnerChain)
+		if !ok {
+			continue
+		}
+		revisions := ix.rolloutRevisions[key]
+		if revisions == nil {
+			revisions = make(map[string]struct{})
+			ix.rolloutRevisions[key] = revisions
+		}
+		revisions[pod.RolloutRevision] = struct{}{}
+	}
+}
+
+func rolloutWorkload(chain []model.ResourceRef) (workloadKey, bool) {
+	if len(chain) >= 3 && chain[1].Kind == model.KindReplicaSet && chain[2].Kind == model.KindDeployment {
+		return workloadKey{namespace: chain[2].Namespace, kind: model.KindDeployment, name: chain[2].Name}, true
+	}
+	if len(chain) >= 2 {
+		switch chain[1].Kind {
+		case model.KindStatefulSet, model.KindDaemonSet:
+			return workloadKey{namespace: chain[1].Namespace, kind: chain[1].Kind, name: chain[1].Name}, true
+		}
+	}
+	return workloadKey{}, false
+}
+
+// isNewRevision reports whether this pod is the new side of a rollout. A
+// rollout is only visible when old and new revisions coexist in the
+// snapshot; scale-ups and unready pods of a single revision are not rollouts.
+func (ix *modelIndex) isNewRevision(pod *corev1.Pod) bool {
+	if ix.graph == nil || pod == nil {
+		return false
+	}
+	derived, ok := ix.graph.PodByUID(pod.UID)
+	if !ok {
+		derived, ok = ix.graph.Pod(pod.Namespace, pod.Name)
+	}
+	if !ok || !derived.IsNewRevision {
+		return false
+	}
+	key, ok := rolloutWorkload(derived.OwnerChain)
+	if !ok {
+		return false
+	}
+	return len(ix.rolloutRevisions[key]) > 1
 }
 
 func (ix *modelIndex) pod(placement layout.PodPlacement) *corev1.Pod {

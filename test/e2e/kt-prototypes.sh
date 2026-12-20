@@ -156,6 +156,7 @@ script.on_init(function()
       "kt-badge-disconnected",
       "kt-badge-container",
       "kt-badge-oom",
+      "kt-badge-new-revision",
     }) do
       local draw_ok, sprite = pcall(function()
         return rendering.draw_sprite({
@@ -175,6 +176,18 @@ script.on_init(function()
     check(prototypes.item["kt-inspect-tool"] ~= nil, "kt-inspect-tool item exists")
     check(prototypes.shortcut["kt-context-terminal"] ~= nil,
       "kt-context-terminal shortcut exists")
+
+    local fire = prototypes.entity["kt-cosmetic-fire"]
+    check(fire ~= nil and fire.type == "fire", "kt-cosmetic-fire is a fire prototype")
+    local fire_entity = surface.create_entity({
+      name = "kt-cosmetic-fire",
+      position = { 0, 8 },
+      force = "player",
+    })
+    check(fire_entity ~= nil and fire_entity.valid, "kt-cosmetic-fire can be created by script")
+    if fire_entity ~= nil and fire_entity.valid then
+      fire_entity.destroy()
+    end
 
     local recipe = prototypes.recipe["kt-pod-recipe"]
     check(recipe ~= nil, "kt-pod-recipe exists")
@@ -212,7 +225,7 @@ script.on_event(defines.events.on_tick, function(event)
     end
   elseif event.tick == 40 then
     if #failures == 0 then
-      print("KT_PROTO_OK 14 entities, 3 tiles, 13 badges, tools, setting and pod animation")
+      print("KT_PROTO_OK 14 entities, 3 tiles, 14 badges, cosmetic fire, tools, setting and pod animation")
     else
       print("KT_PROTO_FAILED " .. #failures .. " check(s)")
     end
