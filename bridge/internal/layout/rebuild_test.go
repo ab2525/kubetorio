@@ -216,6 +216,37 @@ func TestLostStoreRebuildsFromDumpWithoutMoving(t *testing.T) {
 	}
 }
 
+func TestRebuildFromDumpUsesZoneLabelForUIDZoneIDs(t *testing.T) {
+	cfg := persistenceTestConfig()
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	engine := persistenceTestEngine(t, cfg, func() time.Time { return now })
+	seedPersistentWorld(t, engine, &now)
+	before := engine.Snapshot()
+	dump := renderDump(t, engine)
+
+	// The renderer keys zones by the Namespace UID (namespace/<uid>) while
+	// entity tags keep the namespace name. Replay the dump in that form.
+	rewritten := make(map[string]oracle.Zone, len(dump.Zones))
+	index := 0
+	for _, zone := range dump.Zones {
+		index++
+		uid := fmt.Sprintf("00000000-0000-0000-0000-%012d", index)
+		zone.ID = "namespace/" + uid
+		zone.Key = zone.ID
+		rewritten[zone.ID] = zone
+	}
+	dump.Zones = rewritten
+
+	rebuilt, err := RebuildFromDump(dump, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(positionSnapshot(rebuilt.Snapshot()), positionSnapshot(before)) {
+		t.Fatalf("rebuild with UID zone ids moved objects\nbefore: %#v\nafter:  %#v",
+			positionSnapshot(before), positionSnapshot(rebuilt.Snapshot()))
+	}
+}
+
 func TestRebuildFromDumpInfersIdentityWithoutTags(t *testing.T) {
 	cfg := DefaultConfig()
 	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)

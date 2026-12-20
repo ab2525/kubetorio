@@ -254,10 +254,37 @@ func districtZoneIdentity(zone oracle.Zone) (name string, system, ok bool) {
 	default:
 		return "", false, false
 	}
+	// The renderer keys zones by the Kubernetes UID (namespace/<uid>) while
+	// entity tags carry the namespace name. The zone label is the name, so
+	// use it when the id suffix is a UID. Hand-written fixtures whose id
+	// already ends in the name keep using that suffix.
+	if looksLikeUID(name) && strings.TrimSpace(zone.Label) != "" {
+		name = strings.TrimSpace(zone.Label)
+	}
 	if name == "" {
 		return "", false, false
 	}
 	return name, system || kind == "system", true
+}
+
+func looksLikeUID(value string) bool {
+	if len(value) != 36 {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		switch i {
+		case 8, 13, 18, 23:
+			if value[i] != '-' {
+				return false
+			}
+		default:
+			c := value[i]
+			if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // zoneNamespaceSeen defaults to true because a namespace zone normally means
