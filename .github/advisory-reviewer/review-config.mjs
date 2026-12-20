@@ -13,6 +13,7 @@ export const LOCAL_MODEL_MAX_OUTPUT_TOKENS = 64 * 1024;
 export const MAX_DIFF_BYTES = 256 * 1024;
 export const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
 export const REVIEW_TIMEOUT_MS = 10 * 60 * 1000;
+export const LOCAL_REVIEW_TIMEOUT_MS = 20 * 60 * 1000;
 export const READ_ONLY_TOOLS = "read,grep,find,ls";
 export const PONYTAIL_PROMPT_FILE = join(REVIEW_ROOT, "ponytail-review-5.4.0.md");
 export const REVIEW_CONTRACT_FILE = join(REVIEW_ROOT, "review-contract.md");

@@ -30,6 +30,7 @@ import {
   buildPiArgs,
   buildReviewPrompt,
   LOCAL_MODEL_MAX_OUTPUT_TOKENS,
+  LOCAL_REVIEW_TIMEOUT_MS,
   MAX_DIFF_BYTES,
   MAX_STDOUT_BYTES,
   MODEL,
@@ -39,7 +40,6 @@ import {
   PONYTAIL_VERSION,
   prepareDiff,
   REVIEW_CONTRACT_FILE,
-  REVIEW_TIMEOUT_MS,
   withPinnedModelConfig,
 } from "./review-config.mjs";
 import {
@@ -596,7 +596,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         args: [...runtime.args, ...args],
         cwd: headDir,
         env,
-        timeoutMs: REVIEW_TIMEOUT_MS,
+        timeoutMs: LOCAL_REVIEW_TIMEOUT_MS,
         onChild: (child) => {
           activeChild = child;
         },
@@ -611,7 +611,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
 
     if (run.timedOut) {
       throw new ReviewSetupError(
-        `Pi review timed out after ${REVIEW_TIMEOUT_MS / 60_000} minutes`,
+        `Pi review timed out after ${LOCAL_REVIEW_TIMEOUT_MS / 60_000} minutes`,
         "No review was produced. Re-run with a smaller diff or a larger timeout in review-config.mjs.",
       );
     }

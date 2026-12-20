@@ -49,7 +49,8 @@ Prerequisites:
   are added to the output scrubber. It preserves the developer's provider
   configuration and applies the same Ergo model identity and pricing as CI.
   Local runs allow 65,536 output tokens so Ergo can finish reasoning on
-  developer Pi versions; the CI workflow keeps its 8,192-token cap.
+  developer Pi versions; the CI workflow keeps its 8,192-token cap. Local
+  runs allow 20 minutes; the CI workflow keeps its 10-minute timeout.
 
 The local runner cannot create CI's separate-UID sandbox without sudo. Pi runs
 with the developer's permissions, so review only checkouts and files you trust.
