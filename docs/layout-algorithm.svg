@@ -1,0 +1,91 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="760" viewBox="0 0 1200 760" role="img" aria-labelledby="title desc">
+  <title id="title">Kubetorio context-surface geography</title>
+  <desc id="desc">Schematic of the layout engine: Internet Edge north, Control Plane plaza at the origin, Node Yard west, System Quarter south-west, and namespace districts shelf-packed east and south on a street grid.</desc>
+  <rect width="1200" height="760" fill="#fbfaf7"/>
+  <style>
+    .region { stroke: #3d4752; stroke-width: 2; }
+    .label { font: 600 21px system-ui, sans-serif; fill: #1f2933; }
+    .small { font: 15px system-ui, sans-serif; fill: #334155; }
+    .tiny { font: 13px system-ui, sans-serif; fill: #475569; }
+    .street { stroke: #a8a29e; stroke-width: 2; stroke-dasharray: 7 6; }
+    .grow { stroke: #0f766e; stroke-width: 2; fill: none; marker-end: url(#arrow); }
+  </style>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto">
+      <path d="M0,0 L0,6 L8,3 z" fill="#0f766e"/>
+    </marker>
+  </defs>
+
+  <text x="40" y="42" class="label">Kubetorio context surface — schematic (not to scale)</text>
+
+  <!-- Internet Edge: north -->
+  <rect x="390" y="70" width="760" height="72" rx="8" class="region" fill="#dbeafe"/>
+  <text x="412" y="103" class="label">Internet Edge</text>
+  <text x="412" y="126" class="small">north band · ingress / load-balancer entry points</text>
+
+  <!-- Node Yard: west -->
+  <rect x="170" y="196" width="280" height="250" rx="8" class="region" fill="#ede9fe"/>
+  <text x="190" y="228" class="label">Node Yard</text>
+  <text x="190" y="251" class="small">west · rows grouped by node pool</text>
+  <g fill="#c4b5fd" stroke="#5b21b6" stroke-width="1.5">
+    <rect x="350" y="276" width="38" height="38"/>
+    <rect x="350" y="326" width="38" height="38"/>
+    <rect x="350" y="376" width="38" height="38"/>
+    <rect x="296" y="276" width="38" height="38"/>
+    <rect x="296" y="326" width="38" height="38"/>
+  </g>
+  <text x="190" y="426" class="tiny">grows south; x range is fixed</text>
+
+  <!-- Plaza: origin -->
+  <rect x="520" y="196" width="170" height="170" rx="8" class="region" fill="#fef3c7"/>
+  <text x="540" y="231" class="label">Control Plane</text>
+  <text x="540" y="254" class="small">plaza at origin</text>
+  <circle cx="605" cy="281" r="5" fill="#b45309"/>
+  <text x="618" y="286" class="tiny">(0, 0)</text>
+  <text x="540" y="330" class="tiny">API server · version · terminal</text>
+
+  <!-- System Quarter: south-west -->
+  <rect x="40" y="520" width="360" height="170" rx="8" class="region" fill="#fee2e2"/>
+  <text x="60" y="553" class="label">System Quarter</text>
+  <text x="60" y="576" class="small">south-west · kube-system + protected</text>
+  <rect x="248" y="600" width="122" height="62" fill="#fecaca" stroke="#991b1b" stroke-width="1.5"/>
+  <text x="260" y="626" class="tiny">system plot</text>
+  <text x="260" y="646" class="tiny">shelf-packed</text>
+
+  <!-- District field: east and south -->
+  <rect x="740" y="196" width="420" height="490" rx="8" class="region" fill="#dcfce7"/>
+  <text x="760" y="228" class="label">Districts</text>
+  <text x="760" y="251" class="small">east and south · street grid</text>
+  <g stroke="#166534" stroke-width="1.5">
+    <rect x="760" y="276" width="104" height="104" fill="#bbf7d0"/>
+    <rect x="894" y="276" width="104" height="104" fill="#bbf7d0"/>
+    <rect x="1028" y="276" width="104" height="104" fill="#bbf7d0"/>
+    <rect x="760" y="410" width="208" height="208" fill="#86efac"/>
+    <rect x="998" y="410" width="134" height="134" fill="#bbf7d0"/>
+  </g>
+  <text x="770" y="330" class="tiny">S plot</text>
+  <text x="904" y="330" class="tiny">S plot</text>
+  <text x="1038" y="330" class="tiny">S plot</text>
+  <text x="770" y="510" class="small">M plot</text>
+  <text x="770" y="532" class="tiny">rows + warehouse</text>
+  <text x="1008" y="478" class="tiny">S plot</text>
+  <path d="M1138 646 L1138 672" class="grow"/>
+  <text x="780" y="662" class="tiny">shelves grow south; streets are one chunk</text>
+
+  <!-- Growth arrows for west regions -->
+  <path d="M310 446 L310 492" class="grow"/>
+  <path d="M220 690 L220 722" class="grow"/>
+
+  <!-- Street guides -->
+  <line x1="470" y1="196" x2="470" y2="446" class="street"/>
+  <line x1="520" y1="166" x2="1150" y2="166" class="street"/>
+  <text x="440" y="190" class="tiny">street</text>
+  <text x="930" y="158" class="tiny">street / reserved gap</text>
+
+  <rect x="40" y="720" width="16" height="16" fill="#fef3c7" stroke="#3d4752"/>
+  <text x="64" y="733" class="tiny">fixed geography</text>
+  <rect x="238" y="720" width="16" height="16" fill="#dcfce7" stroke="#3d4752"/>
+  <text x="262" y="733" class="tiny">growable allocation field</text>
+  <line x1="470" y1="728" x2="510" y2="728" class="street"/>
+  <text x="520" y="733" class="tiny">one-chunk street</text>
+</svg>
