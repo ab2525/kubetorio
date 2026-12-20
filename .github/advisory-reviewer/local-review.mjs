@@ -33,7 +33,6 @@ import {
   LOCAL_MODEL_MAX_OUTPUT_TOKENS,
   LOCAL_REVIEW_TIMEOUT_MS,
   MAX_DIFF_BYTES,
-  MAX_STDOUT_BYTES,
   MODEL,
   PI_VERSION,
   PINNED_PI_CLI,
@@ -135,6 +134,9 @@ export function copyTrackedWorktree(root, destination) {
   }
 
   mkdirSync(destination, { recursive: true, mode: 0o700 });
+  const trackedPaths = new Set(
+    result.stdout.split("\0").filter(Boolean).map((path) => path.split(sep).join("/")),
+  );
   for (const relativeName of result.stdout.split("\0")) {
     if (!relativeName) continue;
     const source = join(root, relativeName);
@@ -151,15 +153,21 @@ export function copyTrackedWorktree(root, destination) {
     if (stat.isSymbolicLink()) {
       const link = readlinkSync(source);
       if (isAbsolute(link)) continue;
-      const resolvedTarget = resolve(dirname(source), link);
-      const rel = relative(root, resolvedTarget);
+      // Validate from the snapshot path, not the live path: the same link
+      // text can resolve differently in the two trees.
+      const resolvedTarget = resolve(dirname(target), link);
+      const rel = relative(destination, resolvedTarget);
       if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue;
       try {
         symlinkSync(link, target);
       } catch {
-        // Windows may not permit symlinks; copy a regular in-tree target.
+        // Windows may not permit symlinks; copy a regular in-tree target only
+        // when that target is tracked and therefore already in the snapshot.
+        const targetInRepo = relative(root, resolve(dirname(source), link))
+          .split(sep)
+          .join("/");
         try {
-          if (statSync(source).isFile()) {
+          if (trackedPaths.has(targetInRepo) && statSync(source).isFile()) {
             cpSync(source, target, { dereference: true, force: true });
           }
         } catch {
@@ -426,17 +434,19 @@ function runPiProcess({ command, args, cwd, env, timeoutMs, maxStdoutBytes, onCh
       setTimeout(() => killChild(child, "SIGKILL"), 5000).unref();
     }, timeoutMs);
 
+    child.stdout.setEncoding("utf8");
+    child.stderr.setEncoding("utf8");
     child.stdout.on("data", (chunk) => {
-      stdoutBytes += chunk.length;
+      stdoutBytes += Buffer.byteLength(chunk, "utf8");
       if (stdoutBytes > maxStdoutBytes) {
         overflow = true;
         killChild(child);
         return;
       }
-      stdout += chunk.toString();
+      stdout += chunk;
     });
     child.stderr.on("data", (chunk) => {
-      if (stderr.length < 65_536) stderr += chunk.toString();
+      if (stderr.length < 65_536) stderr += chunk;
     });
     child.on("error", (error) => {
       clearTimeout(timer);
@@ -477,11 +487,15 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   let agentTemp;
   let activeChild;
   const cleanup = () => {
-    try {
-      if (temp) rmSync(temp, { recursive: true, force: true });
-      if (agentTemp) rmSync(agentTemp, { recursive: true, force: true });
-    } catch {
-      // Best effort; the OS temp directory is private to this user.
+    for (const directory of [temp, agentTemp]) {
+      if (!directory) continue;
+      try {
+        rmSync(directory, { recursive: true, force: true });
+      } catch {
+        console.error(
+          `warning: could not remove temporary review directory ${directory}; delete it manually.`,
+        );
+      }
     }
   };
   const signalNumbers = { SIGINT: 2, SIGTERM: 15, SIGHUP: 1 };

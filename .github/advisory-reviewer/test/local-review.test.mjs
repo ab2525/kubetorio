@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   buildPiArgs,
@@ -184,13 +184,17 @@ test("review snapshot preserves safe symlinks and omits escaping ones", { skip: 
     symlinkSync("tracked.txt", join(dir, "alias.txt"));
     symlinkSync("/etc/passwd", join(dir, "absolute.txt"));
     symlinkSync("../../outside.txt", join(dir, "escape.txt"));
+    // This resolves inside the live repo but would resolve back to the live
+    // repo (outside the snapshot) from the temporary head directory.
+    symlinkSync(`../${basename(dir)}/tracked.txt`, join(dir, "leak.txt"));
     git("add", ".");
     copyTrackedWorktree(dir, snapshot);
 
     assert.equal(lstatSync(join(snapshot, "alias.txt")).isSymbolicLink(), true);
     assert.equal(readlinkSync(join(snapshot, "alias.txt")), "tracked.txt");
-    assert.equal(existsSync(join(snapshot, "absolute.txt")), false);
-    assert.equal(existsSync(join(snapshot, "escape.txt")), false);
+    for (const name of ["absolute.txt", "escape.txt", "leak.txt"]) {
+      assert.throws(() => lstatSync(join(snapshot, name)), { code: "ENOENT" });
+    }
 
     writeFileSync(join(dir, "tracked.txt"), "live edit\n");
     assert.equal(readFileSync(join(snapshot, "alias.txt"), "utf8"), "one\n");
