@@ -2,3 +2,4 @@
 bridge/bin/
 dist/
 *.zip
+.github/advisory-reviewer/node_modules/

@@ -1,0 +1,16 @@
+{
+  "name": "kubetorio-advisory-review-tools",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pinned Pi runtime for the advisory pull-request reviewer",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0"
+  }
+}
