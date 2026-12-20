@@ -5,6 +5,7 @@ import {
   chmodSync,
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readlinkSync,
@@ -187,12 +188,24 @@ test("review snapshot preserves safe symlinks and omits escaping ones", { skip: 
     // This resolves inside the live repo but would resolve back to the live
     // repo (outside the snapshot) from the temporary head directory.
     symlinkSync(`../${basename(dir)}/tracked.txt`, join(dir, "leak.txt"));
+    mkdirSync(join(dir, "sub"));
+    symlinkSync(".", join(dir, "sub", "d"));
+    symlinkSync(
+      `d/../../${basename(dir)}/tracked.txt`,
+      join(dir, "sub", "escape-through-dot.txt"),
+    );
     git("add", ".");
     copyTrackedWorktree(dir, snapshot);
 
     assert.equal(lstatSync(join(snapshot, "alias.txt")).isSymbolicLink(), true);
     assert.equal(readlinkSync(join(snapshot, "alias.txt")), "tracked.txt");
-    for (const name of ["absolute.txt", "escape.txt", "leak.txt"]) {
+    assert.equal(lstatSync(join(snapshot, "sub", "d")).isSymbolicLink(), true);
+    for (const name of [
+      "absolute.txt",
+      "escape.txt",
+      "leak.txt",
+      join("sub", "escape-through-dot.txt"),
+    ]) {
       assert.throws(() => lstatSync(join(snapshot, name)), { code: "ENOENT" });
     }
 

@@ -10,6 +10,7 @@ import {
   mkdtempSync,
   readFileSync,
   readlinkSync,
+  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -134,9 +135,7 @@ export function copyTrackedWorktree(root, destination) {
   }
 
   mkdirSync(destination, { recursive: true, mode: 0o700 });
-  const trackedPaths = new Set(
-    result.stdout.split("\0").filter(Boolean).map((path) => path.split(sep).join("/")),
-  );
+  const symlinks = [];
   for (const relativeName of result.stdout.split("\0")) {
     if (!relativeName) continue;
     const source = join(root, relativeName);
@@ -153,30 +152,37 @@ export function copyTrackedWorktree(root, destination) {
     if (stat.isSymbolicLink()) {
       const link = readlinkSync(source);
       if (isAbsolute(link)) continue;
-      // Validate from the snapshot path, not the live path: the same link
-      // text can resolve differently in the two trees.
-      const resolvedTarget = resolve(dirname(target), link);
-      const rel = relative(destination, resolvedTarget);
-      if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) continue;
+      let type = "file";
       try {
-        symlinkSync(link, target);
+        if (statSync(source).isDirectory()) type = "dir";
       } catch {
-        // Windows may not permit symlinks; copy a regular in-tree target only
-        // when that target is tracked and therefore already in the snapshot.
-        const targetInRepo = relative(root, resolve(dirname(source), link))
-          .split(sep)
-          .join("/");
-        try {
-          if (trackedPaths.has(targetInRepo) && statSync(source).isFile()) {
-            cpSync(source, target, { dereference: true, force: true });
-          }
-        } catch {
-          // The snapshot simply omits a link it cannot reproduce safely.
-        }
+        // Keep the file default for a dangling link; validation removes it.
+      }
+      try {
+        symlinkSync(link, target, type);
+        symlinks.push(target);
+      } catch {
+        // Do not dereference-copy: the target may be outside the checkout.
       }
       continue;
     }
     cpSync(source, target, { force: true });
+  }
+
+  // path.resolve cannot see through symlinks followed by `..`. Validate the
+  // finished snapshot with realpath so no link can reach the live checkout or
+  // another host path.
+  const snapshotRoot = realpathSync(destination);
+  for (const linkPath of symlinks) {
+    try {
+      const resolved = realpathSync(linkPath);
+      const rel = relative(snapshotRoot, resolved);
+      if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+        rmSync(linkPath, { force: true });
+      }
+    } catch {
+      rmSync(linkPath, { force: true });
+    }
   }
 }
 
@@ -401,9 +407,17 @@ function redact(text, secrets) {
 
 function killChild(child, signal = "SIGKILL") {
   if (!child?.pid) return;
+  if (process.platform === "win32") {
+    const result = spawnSync(
+      "taskkill",
+      ["/T", "/F", "/PID", String(child.pid)],
+      { stdio: "ignore" },
+    );
+    if (result.status === 0) return;
+  }
   try {
-    if (process.platform === "win32") child.kill(signal);
-    else process.kill(-child.pid, signal);
+    if (process.platform !== "win32") process.kill(-child.pid, signal);
+    else child.kill(signal);
   } catch {
     try {
       child.kill(signal);
