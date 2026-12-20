@@ -1,0 +1,358 @@
+{
+  "ctx": "kind-dev",
+  "label": "Kind Dev",
+  "zones": [
+    {
+      "op": "zone.upsert",
+      "ctx": "kind-dev",
+      "id": "namespace/ns-demo-uid",
+      "kind": "namespace",
+      "rect": {
+        "x": 96,
+        "y": -64,
+        "w": 64,
+        "h": 64
+      },
+      "label": "demo",
+      "tint": {
+        "r": 0.851,
+        "g": 0.405,
+        "b": 0.9,
+        "a": 1
+      },
+      "flags": [
+        "kt-namespace-seen"
+      ]
+    },
+    {
+      "op": "zone.upsert",
+      "ctx": "kind-dev",
+      "id": "namespace/ns-system-uid",
+      "kind": "namespace",
+      "rect": {
+        "x": -896,
+        "y": 96,
+        "w": 64,
+        "h": 64
+      },
+      "label": "kube-system",
+      "tint": {
+        "r": 0.9,
+        "g": 0.521,
+        "b": 0.405,
+        "a": 1
+      },
+      "flags": [
+        "kt-namespace-seen"
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "cronjob/cron-uid",
+      "proto": "kt-cronjob-header",
+      "pos": {
+        "x": 104,
+        "y": -28.5
+      },
+      "dir": 4,
+      "label": "CronJob/backup [0 * * * *]",
+      "status": "running",
+      "badges": [
+        "clock"
+      ],
+      "tags": {
+        "active": "0",
+        "kind": "CronJob",
+        "namespace": "demo",
+        "role": "workload",
+        "schedule": "0 * * * *",
+        "suspend": "false",
+        "uid": "cron-uid",
+        "workload": "backup",
+        "workload_kind": "CronJob"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "daemonset/ds-uid",
+      "proto": "kt-workload-header",
+      "pos": {
+        "x": 104,
+        "y": -42.5
+      },
+      "dir": 4,
+      "label": "DaemonSet/agent desired=2 ready=2 updated=2",
+      "status": "running",
+      "badges": [
+        "ready"
+      ],
+      "tags": {
+        "desired": "2",
+        "kind": "DaemonSet",
+        "namespace": "demo",
+        "ready": "2",
+        "role": "workload",
+        "uid": "ds-uid",
+        "updated": "2",
+        "workload": "agent",
+        "workload_kind": "DaemonSet"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "deployment/dep-uid",
+      "proto": "kt-workload-header",
+      "pos": {
+        "x": 104,
+        "y": -56.5
+      },
+      "dir": 4,
+      "label": "Deployment/web desired=2 ready=1 updated=2",
+      "status": "updating",
+      "badges": [],
+      "tags": {
+        "desired": "2",
+        "kind": "Deployment",
+        "namespace": "demo",
+        "ready": "1",
+        "role": "workload",
+        "uid": "dep-uid",
+        "updated": "2",
+        "workload": "web",
+        "workload_kind": "Deployment"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "job/job-uid",
+      "proto": "kt-job",
+      "pos": {
+        "x": 104,
+        "y": -35.5
+      },
+      "dir": 4,
+      "label": "Job/migrate succeeded=1/1",
+      "status": "succeeded",
+      "badges": [
+        "succeeded"
+      ],
+      "tags": {
+        "active": "0",
+        "completions": "1",
+        "failed": "0",
+        "kind": "Job",
+        "namespace": "demo",
+        "role": "workload",
+        "succeeded": "1",
+        "uid": "job-uid",
+        "workload": "migrate",
+        "workload_kind": "Job"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "node/node-a-uid",
+      "proto": "kt-node",
+      "pos": {
+        "x": -98.5,
+        "y": -61.5
+      },
+      "dir": 0,
+      "label": "Node/node-a",
+      "status": "running",
+      "badges": [],
+      "tags": {
+        "node": "node-a",
+        "pool": "workers",
+        "role": "node",
+        "uid": "node-a-uid"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "node/node-b-uid",
+      "proto": "kt-node",
+      "pos": {
+        "x": -104.5,
+        "y": -61.5
+      },
+      "dir": 0,
+      "label": "Node/node-b",
+      "status": "running",
+      "badges": [],
+      "tags": {
+        "node": "node-b",
+        "pool": "workers",
+        "role": "node",
+        "uid": "node-b-uid"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "pod/pod-a",
+      "proto": "kt-pod-1",
+      "pos": {
+        "x": 109.5,
+        "y": -56.5
+      },
+      "dir": 0,
+      "label": "Pod/web-0 @ node-a",
+      "status": "running",
+      "badges": [],
+      "tags": {
+        "containers": "1",
+        "cpu_request_milli": "250",
+        "namespace": "demo",
+        "node": "node-a",
+        "pod": "web-0",
+        "role": "pod",
+        "tier": "1",
+        "uid": "pod-a",
+        "workload": "web",
+        "workload_kind": "Deployment"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "pod/pod-b",
+      "proto": "kt-pod-2",
+      "pos": {
+        "x": 113.5,
+        "y": -56.5
+      },
+      "dir": 0,
+      "label": "Pod/web-1 @ node-b",
+      "status": "running",
+      "badges": [
+        "containers-2"
+      ],
+      "tags": {
+        "containers": "2",
+        "cpu_request_milli": "1600",
+        "namespace": "demo",
+        "node": "node-b",
+        "pod": "web-1",
+        "role": "pod",
+        "tier": "2",
+        "uid": "pod-b",
+        "workload": "web",
+        "workload_kind": "Deployment"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "pod/pod-db-0",
+      "proto": "kt-pod-3",
+      "pos": {
+        "x": 109.5,
+        "y": -49.5
+      },
+      "dir": 0,
+      "label": "Pod/db-0 @ node-a",
+      "status": "running",
+      "badges": [
+        "containers-3"
+      ],
+      "tags": {
+        "containers": "3",
+        "cpu_request_milli": "2700",
+        "namespace": "demo",
+        "node": "node-a",
+        "pod": "db-0",
+        "role": "pod",
+        "tier": "3",
+        "uid": "pod-db-0",
+        "workload": "db",
+        "workload_kind": "StatefulSet"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "pod/pod-job-0",
+      "proto": "kt-pod-1",
+      "pos": {
+        "x": 109.5,
+        "y": -35.5
+      },
+      "dir": 0,
+      "label": "Pod/migrate-0 @ node-a",
+      "status": "succeeded",
+      "badges": [],
+      "tags": {
+        "containers": "1",
+        "cpu_request_milli": "100",
+        "namespace": "demo",
+        "node": "node-a",
+        "pod": "migrate-0",
+        "role": "pod",
+        "tier": "1",
+        "uid": "pod-job-0",
+        "workload": "migrate",
+        "workload_kind": "Job"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "pod/pod-loose",
+      "proto": "kt-pod-1",
+      "pos": {
+        "x": 109.5,
+        "y": -21.5
+      },
+      "dir": 0,
+      "label": "Pod/loose @ node-b",
+      "status": "pending",
+      "badges": [],
+      "tags": {
+        "containers": "1",
+        "cpu_request_milli": "500",
+        "namespace": "demo",
+        "node": "node-b",
+        "pod": "loose",
+        "role": "pod",
+        "tier": "1",
+        "uid": "pod-loose"
+      }
+    },
+    {
+      "op": "ent.upsert",
+      "ctx": "kind-dev",
+      "key": "statefulset/sts-uid",
+      "proto": "kt-workload-header",
+      "pos": {
+        "x": 104,
+        "y": -49.5
+      },
+      "dir": 4,
+      "label": "StatefulSet/db desired=3 ready=3 updated=3",
+      "status": "running",
+      "badges": [
+        "ready"
+      ],
+      "tags": {
+        "desired": "3",
+        "kind": "StatefulSet",
+        "namespace": "demo",
+        "ready": "3",
+        "role": "workload",
+        "uid": "sts-uid",
+        "updated": "3",
+        "workload": "db",
+        "workload_kind": "StatefulSet"
+      }
+    }
+  ]
+}

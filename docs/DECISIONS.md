@@ -4,6 +4,41 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-20 — KUB-48: desired world rendering
+
+- **Package boundary.** `bridge/internal/render` is a pure
+  `model.Input + layout.Snapshot -> World` transform. `World` holds the
+  surface label, namespace zones and entities, and `Ops()` emits
+  `surface.ensure`, `zone.upsert` then sorted `ent.upsert` operations. It
+  does not mutate Kubernetes objects or layout state, and the world
+  reconciler (KUB-50) owns observed state, diffing and debounce.
+- **Identity and order.** Zone IDs and entity keys use `<kind>/<uid>` with a
+  namespace/name fallback only for synthetic objects. Zones sort by ID and
+  entities by key; duplicate keys are an error. Namespace zones use the
+  layout rectangle and a name-hash tint; the mod derives both the nameplate
+  and map tag from the zone label/tint. Zones carry the
+  `kt-namespace-seen`/`kt-namespace-unseen` flags consumed by KUB-47's
+  `/kt-dump` rebuild, and entities carry the `namespace`/`role`/`uid`
+  identity tags the rebuild uses.
+- **Mapping.** Nodes use `kt-node`; Deployments, StatefulSets and DaemonSets
+  use `kt-workload-header` with bridge-formatted
+  `desired=… ready=… updated=…`; Jobs use `kt-job`; CronJobs use
+  `kt-cronjob-header` with the `clock` badge and schedule. Bare pods render
+  without a synthetic LoosePods header. Pod labels include the node name.
+- **CPU tiers and badges.** A pod's effective CPU request (sum of containers,
+  or the largest init container, plus overhead) selects `kt-pod-1` up to one
+  core, `kt-pod-2` over one and up to two cores, and `kt-pod-3` above two
+  cores. The tier prototypes share the existing void-energy fixed recipe and
+  3×3 footprint. Pods with more than one container carry a
+  `containers-<n>` badge; the count is also in tags. Fixed-completion Jobs
+  show `succeeded=<n>/<completions>`; work-queue Jobs show `succeeded=<n>`
+  rather than inventing a target. Suspended CronJobs use status/tags and do
+  not get an extra badge. Pod phase is passed through as status for now; the
+  full phase/rollout appearance mapping is KUB-49.
+- **Tests/docs.** Golden files cover the complete desired world; unit tests
+  cover tint determinism, tier boundaries and op ordering. Prototype docs
+  and the headless prototype inventory include the new entities.
+
 ## 2026-12-20 — KUB-47: layout persistence and /kt-dump rebuild
 
 - **Embedded store: bbolt v1.3.8.** The spec allows bbolt or SQLite. bbolt is
