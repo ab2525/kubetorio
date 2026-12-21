@@ -26,7 +26,9 @@ bridge (spec §2–3).
   against headless Factorio (decisions 0001 and 0005). The Go oracle harness
   in `bridge/internal/headless` starts the pinned image and drives it over
   RCON, with dump parsing/comparison in `bridge/internal/oracle`; the older
-  shell smoke tests remain in `test/e2e`.
+  shell smoke tests remain in `test/e2e`. Live read-only scenarios run in
+  a kind cluster against the compose stack; their harness and scenario tests
+  live in `test/e2e`, with shell entry points under `test/e2e/scenarios`.
 - **Lint/format:** gofmt + go vet
   (`docs/decisions/0004-formatting-and-lint-gofmt-and-go-vet.md`).
 - **CI:** GitHub Actions runs build, test and lint on every pull request and
@@ -49,6 +51,7 @@ make protocol-docs # regenerate docs/PROTOCOL.md from internal/protocol
 make mod-zip # dist/kubetorio_<version>.zip from mod/kubetorio
 make image   # build the pinned headless Factorio image
 make e2e     # build the mod and pinned image, run the Go headless RCON oracle
+make e2e-live # kind + compose live read-only scenarios (KUB-51)
 make review  # local Ergo/Ponytail review of the current diff (BASE=main)
 make dev     # kind + demo manifests + mod zip + server (RCON loopback) + bridge
 ```
@@ -56,6 +59,9 @@ make dev     # kind + demo manifests + mod zip + server (RCON loopback) + bridge
 `make bench` arrives with later milestone tickets. The headless smoke tests
 are `test/e2e/kt-hello.sh` and the Go oracle harness in
 `bridge/internal/headless`; CI runs both, and `make e2e` runs the Go harness.
+`make e2e-live` (CI job `live-e2e`) creates the pinned kind cluster, starts
+`test/e2e/compose.yaml` and runs the M2 live read-only scenarios; each one
+also has a `test/e2e/scenarios/*.sh` entry point.
 
 ## Layout
 
@@ -67,7 +73,8 @@ deploy/compose/           pinned headless image, mod-list, server-settings, dev 
 test/fixtures/demo/       demo manifests applied by make dev
 test/fixtures/three-district.yaml
                           hand-written M1 world fixture for render-fixture
-test/e2e/                 headless RCON smoke tests and oracle seed/player-event hook
+test/e2e/                 headless RCON smoke tests, oracle seed hook, and the
+                          kind + compose live read-only harness/scenarios
 docs/DECISIONS.md         resolved VERIFY items and version pins
 docs/PROTOCOL.md          generated protocol reference (make protocol-docs)
 docs/spikes/              M0 spike write-ups (later tickets)
