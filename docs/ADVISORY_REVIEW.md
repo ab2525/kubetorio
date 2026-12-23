@@ -361,7 +361,7 @@ The fixtures are in `test/advisory-review/fixtures/`.
   reason is under Annotations and is not in the API. "GitHub restricts
   `pull_request_target` on public repositories by default" means the policy in
   setup step 5 is missing. The `advisory-review-health` job in `ci.yml` puts a
-  warning on the PR when the latest advisory run ended this way.
+  warning on the PR when its advisory run ended this way or never appeared.
 - **Setup comment on every PR:** the role variable is empty. Add
   `KUBETORIO_BEDROCK_REVIEW_ROLE_ARN`; no AWS keys are needed.
 - **AWS credentials notice:** check the role trust conditions, the OIDC
