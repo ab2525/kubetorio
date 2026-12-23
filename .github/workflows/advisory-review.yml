@@ -24,8 +24,10 @@ jobs:
       pull-requests: read
       id-token: write
     steps:
+      # checkout before v6.0.3 reads this repository's 64-character SHA-256
+      # base.sha as a branch name and fails.
       - name: Check out trusted workflow files and base code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         env:
           GIT_DEFAULT_HASH: sha256
         with:
@@ -36,7 +38,7 @@ jobs:
 
       - name: Check out PR head as review data
         if: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN != '' }}
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         env:
           GIT_DEFAULT_HASH: sha256
         with:
@@ -116,7 +118,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Check out trusted publisher
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         env:
           GIT_DEFAULT_HASH: sha256
         with:
