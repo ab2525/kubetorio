@@ -9,7 +9,7 @@ Written by Claude (AI), 2026-12-23. The contract between the Tomradery plugin, w
 - **It carries keys, counts, states and times only.** No ticket titles, no bodies, no people's names, no customer data. Factorio sends its whole world to every connected player and keeps it in the save.
 - Times are ISO 8601 in UTC.
 - A reader refuses a `v` it does not know, and ignores fields it does not know.
-- Arrays are sorted by `id` or `key`, so equal floors give equal files apart from `at`.
+- Arrays are sorted by `id` or `key`, `stations` included, so equal floors give equal files apart from `at`.
 - A snapshot older than 60 seconds is stale. Windows say so and keep the last picture. The writer rewrites the file at least every 20 seconds.
 
 ## Shape
@@ -37,7 +37,7 @@ Written by Claude (AI), 2026-12-23. The contract between the Tomradery plugin, w
 
 ## Stations
 
-All six are always present, in this order on the floor, even when empty.
+All six are always present, even when empty. The table gives their order on the floor; in the file they are sorted by `id`, so a window looks a station up by `id` and never by position.
 
 | id | Label | Holds |
 |---|---|---|
@@ -56,6 +56,7 @@ Cancelled tickets and epics are never on the floor. A ticket waiting on a person
 - `blocked`: it waits on an open ticket.
 - `worker`: the id of the worker on it, or null.
 - `workers[].state`: `working`, `waiting` (for a person or a limit), `stuck` (no sign of life for 15 minutes) or `gone` (ended in the last 5 minutes). `id` is opaque and carries no name or path.
+- `workers[].item`: the key of the ticket it is on, or null when it has no ticket on the floor.
 - `workers` is empty until session signals exist. Windows must draw that floor too.
 - `flows[].moved24h`: moves between two stations in the last 24 hours. Pairs with none are left out.
 - `desk` is null until the decision desk exists.
