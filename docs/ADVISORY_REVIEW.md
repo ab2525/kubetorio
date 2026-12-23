@@ -125,10 +125,11 @@ do not add it to required status checks. Consider a blocking policy only after
 measuring precision on real PRs.
 
 The workflow uses `workflow_dispatch`, which only people with write access can
-start. The helpers and the base checkout come from `main`, so a PR cannot
-replace them. The PR head is only review input:
+start. The helpers come from the `main` commit the run started on, so a PR cannot
+replace them. The PR's merge base, head and diff are pinned once at the start of
+the run and are only review input:
 
-- `npm ci` runs in the trusted base checkout, never in the PR checkout.
+- `npm ci` runs in the trusted `main` checkout, never in the PR checkout.
 - No PR title, body or branch name is interpolated into a prompt or shell
   command.
 - No `make`, test suite or package script from the PR is executed.
@@ -194,8 +195,8 @@ Replace `ACCOUNT_ID` below. This trust policy accepts only manual runs in this
 repository on `main`, and only when the job is the workflow pinned on `main`.
 The exact `job_workflow_ref` is what prevents a modified workflow on another
 branch from using the role. The numbers in `sub` are the owner and repository
-IDs; `gh api repos/ab2525/kubetorio/actions/oidc/customization/sub` prints the
-prefix.
+IDs. This repository uses GitHub's immutable subject format; check the prefix
+with `gh api repos/ab2525/kubetorio/actions/oidc/customization/sub --jq .sub_claim_prefix`.
 
 ```json
 {
