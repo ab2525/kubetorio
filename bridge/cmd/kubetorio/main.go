@@ -1,6 +1,7 @@
 // Command kubetorio is the bridge between a Factorio headless server and
 // Kubernetes. It performs the /kt-hello handshake, polls the mod outbox and,
-// in observe mode, reconciles the rendered world from live informer state.
+// in observe mode, reconciles the rendered world from live informer state. With
+// --floor it draws a factory floor snapshot file instead of a cluster.
 package main
 
 import (
@@ -78,7 +79,8 @@ Usage:
   kubetorio                 print the bridge version
   kubetorio hello [flags]   call /kt-hello and print the JSON reply
   kubetorio run [flags]     handshake, poll events until interrupted
-                            (or, with --config, reconcile a live cluster)
+                            (or, with --config, reconcile a live cluster;
+                            with --floor, a factory floor snapshot file)
   kubetorio render-fixture --fixture FILE [flags]
                             apply a YAML world fixture through /kt-apply
 
@@ -95,8 +97,10 @@ default 250ms) and polls /kt-poll for game events. With --config FILE
 world/RCON pipeline for the single configured context. --layout-store PATH
 (env KUBETORIO_LAYOUT_STORE) overrides the bbolt location, --surface-label
 sets the context surface label, and --status-debounce sets the per-entity
-status delay (default 200ms). hello also accepts --wait duration to retry
-connecting until the timeout.
+status delay (default 200ms). With --floor FILE (env KUBETORIO_FLOOR) it draws
+the snapshot file on its own surface instead, without Kubernetes and without
+polling events, and follows the file as it is replaced. hello also accepts
+--wait duration to retry connecting until the timeout.
 
 render-fixture reads a YAML world file (ctx, label, zones, entities, links)
 and applies it as idempotent surface.ensure, zone.upsert, ent.upsert and
@@ -148,12 +152,17 @@ func runCommand(args []string, stdout io.Writer) error {
 	addRCONFlags(fs, &opts)
 	fs.DurationVar(&opts.pollInterval, "poll-interval", envDurationOrDefault("KUBETORIO_POLL_INTERVAL", defaultPollInterval), "interval between /kt-poll calls")
 	var live liveOptions
+	var floorPath string
+	fs.StringVar(&floorPath, "floor", os.Getenv("KUBETORIO_FLOOR"), "factory floor snapshot file to draw instead of a cluster")
 	fs.StringVar(&live.configPath, "config", os.Getenv("KUBETORIO_CONFIG"), "context config file; enables live observe reconciliation")
 	fs.StringVar(&live.layoutStore, "layout-store", os.Getenv("KUBETORIO_LAYOUT_STORE"), "bbolt layout store path (default: user config dir)")
 	fs.StringVar(&live.surfaceLabel, "surface-label", os.Getenv("KUBETORIO_SURFACE_LABEL"), "surface label for the context")
 	fs.DurationVar(&live.statusDebounce, "status-debounce", envDurationOrDefault("KUBETORIO_STATUS_DEBOUNCE", world.DefaultStatusDebounce), "per-entity status debounce")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if floorPath != "" && live.configPath != "" {
+		return fmt.Errorf("run: --floor and --config cannot be used together; run one bridge for each")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -178,6 +187,9 @@ func runCommand(args []string, stdout io.Writer) error {
 	fmt.Fprintf(stdout, "kubetorio bridge %s: mod %s %s, protocol %s\n",
 		version, hello.Mod, hello.ModVersion, hello.ProtocolVersion)
 
+	if floorPath != "" {
+		return runFloor(ctx, client, hello, floorPath, stdout)
+	}
 	live.pollInterval = opts.pollInterval
 	if live.configPath != "" {
 		return runLive(ctx, client, hello, live, stdout)

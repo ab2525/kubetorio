@@ -6,10 +6,15 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/ab2525/kubetorio/bridge/internal/protocol"
 	"github.com/ab2525/kubetorio/bridge/internal/render"
 )
+
+// Ctx is the context name of the floor, and so names its surface. A cluster may
+// not use it.
+const Ctx = "factory-floor"
 
 // Every station has a fixed plot, and its piles stop at a cap, so nothing
 // that happens at one station can move another. All sizes are in tiles.
@@ -198,6 +203,19 @@ func Render(ctx string, s *Snapshot) render.World {
 	sort.Slice(world.Loads, func(i, j int) bool { return world.Loads[i].Key < world.Loads[j].Key })
 	return world
 }
+
+// MarkOld makes world say, on the plaza and in large letters above every
+// station, that it shows the floor as it was at since.
+func MarkOld(world *render.World, since time.Time) {
+	world.Label += ": OLD PICTURE, not updated since " + FormatTime(since)
+	for i := range world.Zones {
+		// The mod cuts a caption to the plot's width; this fits.
+		world.Zones[i].Caption = "OLD since " + since.UTC().Format("Jan 2 15:04 UTC")
+	}
+}
+
+// FormatTime writes a time the way the floor shows it.
+func FormatTime(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") }
 
 // workerLook maps a worker's state to the machine statuses and badges the mod
 // already draws: only a working one moves, and each other state has an icon.

@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/ab2525/kubetorio/bridge/internal/floor"
 	"github.com/ab2525/kubetorio/bridge/internal/kube"
 	"github.com/ab2525/kubetorio/bridge/internal/layout"
 	"github.com/ab2525/kubetorio/bridge/internal/model"
@@ -46,6 +47,9 @@ func runLive(ctx context.Context, client *rcon.Client, hello protocol.Hello, opt
 	contextName := strings.TrimSpace(contextConfig.Name)
 	if contextName == "" {
 		return fmt.Errorf("run: context name is required")
+	}
+	if contextName == floor.Ctx {
+		return fmt.Errorf("run: context name %q is reserved for the factory floor", contextName)
 	}
 
 	kubeClient, err := contextConfig.NewClient()
