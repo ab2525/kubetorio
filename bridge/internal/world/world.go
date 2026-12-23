@@ -86,6 +86,7 @@ type Observed struct {
 	SurfaceLabel string
 	Zones        map[string]protocol.ZoneUpsert
 	Entities     map[string]protocol.EntUpsert
+	Loads        map[string][]string // item names by belt key
 	Generation   uint64
 }
 
@@ -220,10 +221,11 @@ type diffSet struct {
 	entUpserts  []protocol.EntUpsert
 	entStatuses []protocol.EntStatus
 	entRemoves  []protocol.EntRemove
+	beltLoads   []protocol.BeltLoad
 }
 
 func (d diffSet) ops() []protocol.Op {
-	ops := make([]protocol.Op, 0, len(d.surface)+len(d.zoneUpserts)+len(d.zoneRemoves)+len(d.entUpserts)+len(d.entStatuses)+len(d.entRemoves))
+	ops := make([]protocol.Op, 0, len(d.surface)+len(d.zoneUpserts)+len(d.zoneRemoves)+len(d.entUpserts)+len(d.entStatuses)+len(d.entRemoves)+len(d.beltLoads))
 	for _, op := range d.surface {
 		ops = append(ops, op)
 	}
@@ -242,13 +244,16 @@ func (d diffSet) ops() []protocol.Op {
 	for _, op := range d.entRemoves {
 		ops = append(ops, op)
 	}
+	for _, op := range d.beltLoads {
+		ops = append(ops, op)
+	}
 	return ops
 }
 
 // structuralOps omits status-only updates. The reconciler schedules those
 // through its per-entity debounce state.
 func (d diffSet) structuralOps() []protocol.Op {
-	ops := make([]protocol.Op, 0, len(d.surface)+len(d.zoneUpserts)+len(d.zoneRemoves)+len(d.entUpserts)+len(d.entRemoves))
+	ops := make([]protocol.Op, 0, len(d.surface)+len(d.zoneUpserts)+len(d.zoneRemoves)+len(d.entUpserts)+len(d.entRemoves)+len(d.beltLoads))
 	for _, op := range d.surface {
 		ops = append(ops, op)
 	}
@@ -262,6 +267,9 @@ func (d diffSet) structuralOps() []protocol.Op {
 		ops = append(ops, op)
 	}
 	for _, op := range d.entRemoves {
+		ops = append(ops, op)
+	}
+	for _, op := range d.beltLoads {
 		ops = append(ops, op)
 	}
 	return ops
@@ -339,6 +347,13 @@ func diffWorld(desired render.World, observed Observed) diffSet {
 	sort.Strings(observedEntityKeys)
 	for _, key := range observedEntityKeys {
 		diff.entRemoves = append(diff.entRemoves, protocol.EntRemove{Ctx: desired.Ctx, Key: key})
+	}
+
+	// A belt the mod has just created is empty, the same as one not observed.
+	for _, load := range desired.Loads {
+		if !equalStrings(observed.Loads[load.Key], load.Items) {
+			diff.beltLoads = append(diff.beltLoads, cloneLoad(load))
+		}
 	}
 	return diff
 }
@@ -459,7 +474,7 @@ func (r *Reconciler) planResyncLocked(state *contextState, desired render.World)
 	state.lastGeneration++
 	generation := state.lastGeneration
 
-	ops := make([]protocol.Op, 0, 2+1+len(desired.Zones)+len(desired.Entities))
+	ops := make([]protocol.Op, 0, 2+1+len(desired.Zones)+len(desired.Entities)+len(desired.Loads))
 	ops = append(ops, protocol.ResyncBegin{Ctx: desired.Ctx, Generation: generation})
 	ops = append(ops, protocol.SurfaceEnsure{Ctx: desired.Ctx, Label: desired.Label})
 
@@ -472,6 +487,9 @@ func (r *Reconciler) planResyncLocked(state *contextState, desired render.World)
 	sort.Slice(entities, func(i, j int) bool { return entities[i].Key < entities[j].Key })
 	for _, entity := range entities {
 		ops = append(ops, cloneEntity(entity))
+	}
+	for _, load := range desired.Loads {
+		ops = append(ops, cloneLoad(load))
 	}
 	ops = append(ops, protocol.ResyncEnd{Ctx: desired.Ctx, Generation: generation})
 
@@ -618,10 +636,18 @@ func (r *Reconciler) acknowledge(ctx string, ops []protocol.Op) {
 				pending.status == op.Status && equalStrings(pending.badges, op.Badges) {
 				delete(state.pending, op.Key)
 			}
+		case protocol.BeltLoad:
+			ensureObservedMaps(&state.observed)
+			state.observed.Loads[op.Key] = cloneStrings(op.Items)
+		case *protocol.BeltLoad:
+			ensureObservedMaps(&state.observed)
+			state.observed.Loads[op.Key] = cloneStrings(op.Items)
 		case protocol.EntRemove:
+			delete(state.observed.Loads, op.Key)
 			delete(state.observed.Entities, op.Key)
 			delete(state.pending, op.Key)
 		case *protocol.EntRemove:
+			delete(state.observed.Loads, op.Key)
 			delete(state.observed.Entities, op.Key)
 			delete(state.pending, op.Key)
 		}
@@ -639,6 +665,7 @@ func (r *Reconciler) completeResync(plan Plan) {
 		SurfaceLabel: plan.Desired.Label,
 		Zones:        make(map[string]protocol.ZoneUpsert, len(plan.Desired.Zones)),
 		Entities:     make(map[string]protocol.EntUpsert, len(plan.Desired.Entities)),
+		Loads:        make(map[string][]string, len(plan.Desired.Loads)),
 		Generation:   plan.Generation,
 	}
 	for _, zone := range plan.Desired.Zones {
@@ -646,6 +673,9 @@ func (r *Reconciler) completeResync(plan Plan) {
 	}
 	for _, entity := range plan.Desired.Entities {
 		state.observed.Entities[entity.Key] = cloneEntity(entity)
+	}
+	for _, load := range plan.Desired.Loads {
+		state.observed.Loads[load.Key] = cloneStrings(load.Items)
 	}
 	state.pending = make(map[string]pendingStatus)
 	state.initialized = true
@@ -728,6 +758,9 @@ func ensureObservedMaps(observed *Observed) {
 	if observed.Entities == nil {
 		observed.Entities = make(map[string]protocol.EntUpsert)
 	}
+	if observed.Loads == nil {
+		observed.Loads = make(map[string][]string)
+	}
 }
 
 func cloneWorld(world render.World) render.World {
@@ -739,6 +772,10 @@ func cloneWorld(world render.World) render.World {
 	out.Entities = make([]protocol.EntUpsert, len(world.Entities))
 	for i, entity := range world.Entities {
 		out.Entities[i] = cloneEntity(entity)
+	}
+	out.Loads = make([]protocol.BeltLoad, len(world.Loads))
+	for i, load := range world.Loads {
+		out.Loads[i] = cloneLoad(load)
 	}
 	return out
 }
@@ -752,6 +789,10 @@ func cloneObserved(observed Observed) Observed {
 	out.Entities = make(map[string]protocol.EntUpsert, len(observed.Entities))
 	for key, entity := range observed.Entities {
 		out.Entities[key] = cloneEntity(entity)
+	}
+	out.Loads = make(map[string][]string, len(observed.Loads))
+	for key, items := range observed.Loads {
+		out.Loads[key] = cloneStrings(items)
 	}
 	return out
 }
@@ -771,6 +812,11 @@ func cloneEntity(entity protocol.EntUpsert) protocol.EntUpsert {
 		entity.Tags = tags
 	}
 	return entity
+}
+
+func cloneLoad(load protocol.BeltLoad) protocol.BeltLoad {
+	load.Items = cloneStrings(load.Items)
+	return load
 }
 
 func cloneStrings(values []string) []string {

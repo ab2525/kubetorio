@@ -1,0 +1,202 @@
+{"op":"surface.ensure","ctx":"floor","label":"RAD factory floor"}
+{"op":"zone.upsert","ctx":"floor","id":"station/build","kind":"station","rect":{"x":-22,"y":-60,"w":44,"h":32},"label":"Build: 3","tint":{"r":0.3,"g":0.7,"b":1,"a":1},"flags":[]}
+{"op":"zone.upsert","ctx":"floor","id":"station/desk","kind":"station","rect":{"x":-22,"y":8,"w":44,"h":32},"label":"Decision desk: 2","tint":{"r":1,"g":1,"b":1,"a":1},"flags":[]}
+{"op":"zone.upsert","ctx":"floor","id":"station/intake","kind":"station","rect":{"x":-134,"y":-60,"w":44,"h":32},"label":"Intake: 0","tint":{"r":1,"g":0.8,"b":0.3,"a":1},"flags":[]}
+{"op":"zone.upsert","ctx":"floor","id":"station/ready","kind":"station","rect":{"x":-78,"y":-60,"w":44,"h":32},"label":"Ready: 0","tint":{"r":0.8,"g":0.5,"b":1,"a":1},"flags":[]}
+{"op":"zone.upsert","ctx":"floor","id":"station/review","kind":"station","rect":{"x":34,"y":-60,"w":44,"h":32},"label":"Review: 0","tint":{"r":1,"g":0.4,"b":0.3,"a":1},"flags":[]}
+{"op":"zone.upsert","ctx":"floor","id":"station/ship","kind":"station","rect":{"x":90,"y":-60,"w":44,"h":32},"label":"Ship: 0","tint":{"r":0.4,"g":0.9,"b":0.5,"a":1},"flags":[]}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/00","proto":"kt-belt","pos":{"x":-33.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/01","proto":"kt-belt","pos":{"x":-32.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/02","proto":"kt-belt","pos":{"x":-31.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/03","proto":"kt-belt","pos":{"x":-30.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/04","proto":"kt-belt","pos":{"x":-29.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/05","proto":"kt-belt","pos":{"x":-28.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/06","proto":"kt-belt","pos":{"x":-27.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/07","proto":"kt-belt","pos":{"x":-26.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/08","proto":"kt-belt","pos":{"x":-25.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/09","proto":"kt-belt","pos":{"x":-24.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/10","proto":"kt-belt","pos":{"x":-23.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-ready/11","proto":"kt-belt","pos":{"x":-22.5,"y":-45.5},"dir":12,"label":"Build to Ready","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/00","proto":"kt-belt","pos":{"x":22.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/01","proto":"kt-belt","pos":{"x":23.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/02","proto":"kt-belt","pos":{"x":24.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/03","proto":"kt-belt","pos":{"x":25.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/04","proto":"kt-belt","pos":{"x":26.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/05","proto":"kt-belt","pos":{"x":27.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/06","proto":"kt-belt","pos":{"x":28.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/07","proto":"kt-belt","pos":{"x":29.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/08","proto":"kt-belt","pos":{"x":30.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/09","proto":"kt-belt","pos":{"x":31.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/10","proto":"kt-belt","pos":{"x":32.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/build-review/11","proto":"kt-belt","pos":{"x":33.5,"y":-47.5},"dir":4,"label":"Build to Review","status":"present","badges":[],"tags":{"from":"build","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/00","proto":"kt-belt","pos":{"x":-89.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/01","proto":"kt-belt","pos":{"x":-88.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/02","proto":"kt-belt","pos":{"x":-87.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/03","proto":"kt-belt","pos":{"x":-86.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/04","proto":"kt-belt","pos":{"x":-85.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/05","proto":"kt-belt","pos":{"x":-84.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/06","proto":"kt-belt","pos":{"x":-83.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/07","proto":"kt-belt","pos":{"x":-82.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/08","proto":"kt-belt","pos":{"x":-81.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/09","proto":"kt-belt","pos":{"x":-80.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/10","proto":"kt-belt","pos":{"x":-79.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/intake-ready/11","proto":"kt-belt","pos":{"x":-78.5,"y":-47.5},"dir":4,"label":"Intake to Ready","status":"present","badges":[],"tags":{"from":"intake","role":"belt","to":"ready"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/00","proto":"kt-belt","pos":{"x":-33.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/01","proto":"kt-belt","pos":{"x":-32.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/02","proto":"kt-belt","pos":{"x":-31.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/03","proto":"kt-belt","pos":{"x":-30.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/04","proto":"kt-belt","pos":{"x":-29.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/05","proto":"kt-belt","pos":{"x":-28.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/06","proto":"kt-belt","pos":{"x":-27.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/07","proto":"kt-belt","pos":{"x":-26.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/08","proto":"kt-belt","pos":{"x":-25.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/09","proto":"kt-belt","pos":{"x":-24.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/10","proto":"kt-belt","pos":{"x":-23.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-build/11","proto":"kt-belt","pos":{"x":-22.5,"y":-47.5},"dir":4,"label":"Ready to Build","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/00","proto":"kt-belt","pos":{"x":-89.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/01","proto":"kt-belt","pos":{"x":-88.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/02","proto":"kt-belt","pos":{"x":-87.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/03","proto":"kt-belt","pos":{"x":-86.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/04","proto":"kt-belt","pos":{"x":-85.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/05","proto":"kt-belt","pos":{"x":-84.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/06","proto":"kt-belt","pos":{"x":-83.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/07","proto":"kt-belt","pos":{"x":-82.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/08","proto":"kt-belt","pos":{"x":-81.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/09","proto":"kt-belt","pos":{"x":-80.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/10","proto":"kt-belt","pos":{"x":-79.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ready-intake/11","proto":"kt-belt","pos":{"x":-78.5,"y":-45.5},"dir":12,"label":"Ready to Intake","status":"present","badges":[],"tags":{"from":"ready","role":"belt","to":"intake"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/00","proto":"kt-belt","pos":{"x":22.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/01","proto":"kt-belt","pos":{"x":23.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/02","proto":"kt-belt","pos":{"x":24.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/03","proto":"kt-belt","pos":{"x":25.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/04","proto":"kt-belt","pos":{"x":26.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/05","proto":"kt-belt","pos":{"x":27.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/06","proto":"kt-belt","pos":{"x":28.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/07","proto":"kt-belt","pos":{"x":29.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/08","proto":"kt-belt","pos":{"x":30.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/09","proto":"kt-belt","pos":{"x":31.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/10","proto":"kt-belt","pos":{"x":32.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-build/11","proto":"kt-belt","pos":{"x":33.5,"y":-45.5},"dir":12,"label":"Review to Build","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"build"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/00","proto":"kt-belt","pos":{"x":78.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/01","proto":"kt-belt","pos":{"x":79.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/02","proto":"kt-belt","pos":{"x":80.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/03","proto":"kt-belt","pos":{"x":81.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/04","proto":"kt-belt","pos":{"x":82.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/05","proto":"kt-belt","pos":{"x":83.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/06","proto":"kt-belt","pos":{"x":84.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/07","proto":"kt-belt","pos":{"x":85.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/08","proto":"kt-belt","pos":{"x":86.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/09","proto":"kt-belt","pos":{"x":87.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/10","proto":"kt-belt","pos":{"x":88.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/review-ship/11","proto":"kt-belt","pos":{"x":89.5,"y":-47.5},"dir":4,"label":"Review to Ship","status":"present","badges":[],"tags":{"from":"review","role":"belt","to":"ship"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/00","proto":"kt-belt","pos":{"x":78.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/01","proto":"kt-belt","pos":{"x":79.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/02","proto":"kt-belt","pos":{"x":80.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/03","proto":"kt-belt","pos":{"x":81.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/04","proto":"kt-belt","pos":{"x":82.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/05","proto":"kt-belt","pos":{"x":83.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/06","proto":"kt-belt","pos":{"x":84.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/07","proto":"kt-belt","pos":{"x":85.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/08","proto":"kt-belt","pos":{"x":86.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/09","proto":"kt-belt","pos":{"x":87.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/10","proto":"kt-belt","pos":{"x":88.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"belt/ship-review/11","proto":"kt-belt","pos":{"x":89.5,"y":-45.5},"dir":12,"label":"Ship to Review","status":"present","badges":[],"tags":{"from":"ship","role":"belt","to":"review"}}
+{"op":"ent.upsert","ctx":"floor","key":"desk","proto":"kt-service-hub","pos":{"x":0,"y":35},"dir":0,"label":"2 waiting, 3 of 8 decided today","status":"present","badges":["needs-person"],"tags":{"role":"desk"}}
+{"op":"ent.upsert","ctx":"floor","key":"item/build/000","proto":"kt-chest-config","pos":{"x":-18.5,"y":-48.5},"dir":0,"label":"RAD-12","status":"present","badges":[],"tags":{"item":"RAD-12","role":"item","station":"build","worker":"s-1"}}
+{"op":"ent.upsert","ctx":"floor","key":"worker/build/00","proto":"kt-pod-2","pos":{"x":-17.5,"y":-54.5},"dir":0,"label":"claude-code working on RAD-12","status":"running","badges":[],"tags":{"engine":"claude-code","item":"RAD-12","role":"worker","state":"working","station":"build","worker":"s-1"}}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/00","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/01","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/02","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/03","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/04","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/05","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/06","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/07","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/08","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/09","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/10","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-ready/11","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/00","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/01","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/02","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/03","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/04","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/05","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/06","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/07","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/08","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/09","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/10","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/build-review/11","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/00","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/01","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/02","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/03","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/04","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/05","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/06","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/07","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/08","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/09","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/10","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/intake-ready/11","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/00","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/01","items":["blueprint"]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/02","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/03","items":["blueprint"]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/04","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/05","items":["blueprint"]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/06","items":["blueprint"]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/07","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/08","items":["blueprint"]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/09","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/10","items":["blueprint"]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-build/11","items":["blueprint"]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/00","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/01","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/02","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/03","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/04","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/05","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/06","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/07","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/08","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/09","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/10","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ready-intake/11","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/00","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/01","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/02","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/03","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/04","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/05","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/06","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/07","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/08","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/09","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/10","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-build/11","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/00","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/01","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/02","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/03","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/04","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/05","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/06","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/07","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/08","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/09","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/10","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/review-ship/11","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/00","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/01","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/02","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/03","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/04","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/05","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/06","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/07","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/08","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/09","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/10","items":[]}
+{"op":"belt.load","ctx":"floor","key":"belt/ship-review/11","items":[]}

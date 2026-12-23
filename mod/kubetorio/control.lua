@@ -76,6 +76,9 @@ local BADGE_SPRITES = {
   ["oom"] = "kt-badge-oom",
   ["new-revision"] = "kt-badge-new-revision",
   ["container"] = "kt-badge-container",
+  -- Factory floor items.
+  ["blocked"] = "kt-badge-disconnected",
+  ["needs-person"] = "kt-badge-image-error",
 }
 
 local IDLE_BADGES = {

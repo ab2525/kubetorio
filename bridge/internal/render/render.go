@@ -46,6 +46,9 @@ type World struct {
 	Label    string                `json:"label"`
 	Zones    []protocol.ZoneUpsert `json:"zones"`
 	Entities []protocol.EntUpsert  `json:"entities"`
+	// Loads is what rides on the kt-belt entities. A belt left out keeps
+	// whatever it carries, so give an empty belt an empty load.
+	Loads []protocol.BeltLoad `json:"loads,omitempty"`
 }
 
 // Build derives the desired world. It does not mutate the model objects or
@@ -146,16 +149,19 @@ func Build(in Input) (World, error) {
 func New(in Input) (World, error) { return Build(in) }
 
 // Ops returns the desired world as an ordered protocol op sequence. The
-// surface comes first, then zones, then entities. Callers that need a full
+// surface comes first, then zones, entities and belt loads. Callers that need a full
 // resync add resync.begin/end around this slice.
 func (w World) Ops() []protocol.Op {
-	ops := make([]protocol.Op, 0, 1+len(w.Zones)+len(w.Entities))
+	ops := make([]protocol.Op, 0, 1+len(w.Zones)+len(w.Entities)+len(w.Loads))
 	ops = append(ops, protocol.SurfaceEnsure{Ctx: w.Ctx, Label: w.Label})
 	for _, zone := range w.Zones {
 		ops = append(ops, zone)
 	}
 	for _, entity := range w.Entities {
 		ops = append(ops, entity)
+	}
+	for _, load := range w.Loads {
+		ops = append(ops, load)
 	}
 	return ops
 }
