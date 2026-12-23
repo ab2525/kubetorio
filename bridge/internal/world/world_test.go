@@ -410,3 +410,61 @@ func (r *recordingExecutor) Execute(command string) (string, error) {
 	}
 	return string(raw), nil
 }
+
+func TestBeltLoadsFollowDesired(t *testing.T) {
+	rec := New()
+	belt := func(key string) protocol.EntUpsert {
+		return protocol.EntUpsert{Ctx: "kind-dev", Key: key, Proto: "kt-belt"}
+	}
+	load := func(key string, items ...string) protocol.BeltLoad {
+		return protocol.BeltLoad{Ctx: "kind-dev", Key: key, Items: items}
+	}
+	desired := testWorld()
+	desired.Entities = append(desired.Entities, belt("belt/a"), belt("belt/b"))
+	desired.Loads = []protocol.BeltLoad{load("belt/a", "coal"), load("belt/b")}
+
+	// step plans, applies and returns the belt.load ops of one change.
+	step := func(wantOps int) []protocol.BeltLoad {
+		t.Helper()
+		plan, err := rec.PlanAt(desired, time.Unix(0, 0))
+		if err != nil {
+			t.Fatalf("PlanAt: %v", err)
+		}
+		if len(plan.Ops) != wantOps {
+			t.Fatalf("ops = %d, want %d: %#v", len(plan.Ops), wantOps, plan.Ops)
+		}
+		if result, err := rec.Apply(context.Background(), &recordingExecutor{}, plan); err != nil || !result.OK() {
+			t.Fatalf("Apply = %+v, %v", result, err)
+		}
+		var loads []protocol.BeltLoad
+		for i, op := range plan.Ops {
+			if load, ok := op.(protocol.BeltLoad); ok {
+				loads = append(loads, load)
+			} else if len(loads) > 0 && i != len(plan.Ops)-1 {
+				t.Fatalf("op %d = %#v comes after a belt.load", i, op)
+			}
+		}
+		return loads
+	}
+
+	// A resync sends the empty load too: the save may still hold items.
+	if got := step(10); len(got) != 2 || len(got[1].Items) != 0 {
+		t.Fatalf("resync loads = %+v, want both belts", got)
+	}
+	step(0)
+
+	desired.Loads = []protocol.BeltLoad{load("belt/a"), load("belt/b", "coal", "coal")}
+	if got := step(2); len(got) != 2 || len(got[0].Items) != 0 || len(got[1].Items) != 2 {
+		t.Fatalf("changed loads = %+v", got)
+	}
+	step(0)
+
+	// A removed belt takes its items along, so a new one is loaded again.
+	entities, loads := desired.Entities, desired.Loads
+	desired.Entities, desired.Loads = entities[:3], loads[:1]
+	step(1)
+	desired.Entities, desired.Loads = entities, loads
+	if got := step(2); len(got) != 1 || got[0].Key != "belt/b" {
+		t.Fatalf("loads after the belt came back = %+v", got)
+	}
+}

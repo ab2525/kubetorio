@@ -4,6 +4,20 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-23 — RAD-53: the factory floor has fixed plots, and worlds carry belt loads
+
+- **Fixed plots.** `floor.Render` gives every station a constant rectangle and
+  stops its pile at 100 items and its workers at 10, so no ticket can move
+  another station. Above a cap the zone label gives both numbers.
+- **Slot keys.** Floor entities are keyed by slot (`item/build/000`); the ticket
+  key is the label and the `item` tag. Items queue oldest first, so an arrival
+  is usually one new entity and a departure relabels the slots behind it.
+- **Belts.** One each way between neighbours, one item per move in 24 hours, up
+  to a full belt (96). A move that skips a station rides every belt on its way.
+- **`render.World.Loads`.** The reconciler now sends `belt.load`. A world must
+  list every belt, empty ones too: a resync does not clear a belt it keeps.
+  Kubernetes worlds have no loads and are unchanged.
+
 ## 2026-12-23 — RAD-51: belt items are sprites, set by `belt.load`
 
 - **Sprites, not item stacks.** `belt.load` draws `item/<name>` render objects
