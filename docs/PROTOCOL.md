@@ -81,7 +81,7 @@ The oracle is the contract between the mod and every test. Any world state a tes
 {"ctx":"kind-dev","generation":3,"frozen":false,"surface":null,"ctx_state":null,"entities":[{"key":"pod/abc","proto":"kt-pod","position":{"x":4,"y":8},"status":"running","badges":["ready"],"gen":3}],"zones":[],"storage":{"protocol_version":1,"entities":1,"by_unit":1,"zones":0,"pending":0,"outbox":0,"surfaces":0,"frozen":false},"cursor":0,"next_cursor":null,"total":1,"done":true}
 ```
 
-An entity record has `key`, `proto`, `position` (`x`/`y` in tiles), `status`, `badges`, and the resync `gen` when set. `label`, `dir` and string `tags` are included when the op supplied them. The optional top-level `tint` mirrors the current rollout/status tint. The `appearance` object reports how the mod rendered that semantic state: `mode` (`working`, `idle`, `dark`, or `static`), the `working`, `ghost`, `tinted`, `deconstructing`, `fire` and `explosion` flags, the one-off `explosions` and `restart_count` counters, `badge_sprites`, the native `native_status`/`disabled_by_script` values, and the owning `render_ids`. A zone record has `id` and `key` (the same stable identifier), `kind`, `proto`, `rect` (`x`/`y`/`w`/`h`), `position` (the rectangle's top-left), `label`, `status`, `badges`, and any `flags`, `tint` and `gen` the mod holds. Zone records also expose the painted tile samples, the `nameplate` render object, `map_tag`, `render_ids`, and `chunks` generation/chart counters.
+An entity record has `key`, `proto`, `position` (`x`/`y` in tiles), `status`, `badges`, and the resync `gen` when set. `label`, `dir` and string `tags` are included when the op supplied them. The optional top-level `tint` mirrors the current rollout/status tint. The `appearance` object reports how the mod rendered that semantic state: `mode` (`working`, `idle`, `dark`, or `static`), the `working`, `ghost`, `tinted`, `deconstructing`, `fire` and `explosion` flags, the one-off `explosions` and `restart_count` counters, `badge_sprites`, the native `native_status`/`disabled_by_script` values, and the owning `render_ids`. A `kt-belt` also has `items`, the item names currently drawn on it in slot order. A zone record has `id` and `key` (the same stable identifier), `kind`, `proto`, `rect` (`x`/`y`/`w`/`h`), `position` (the rectangle's top-left), `label`, `status`, `badges`, and any `flags`, `tint` and `gen` the mod holds. Zone records also expose the painted tile samples, the `nameplate` render object, `map_tag`, `render_ids`, and `chunks` generation/chart counters.
 
 The top-level `surface` object is the context's `kt:<ctx>` surface: label, lab-tile, always-day and enemy-free properties, generation/chart call counts, current district tile counts, and the plaza display. `ctx_state` is the latest `connected`, `server_version`, `mode` and per-context `frozen` state; `surface` and `ctx_state` are null before the corresponding op creates them.
 
@@ -176,6 +176,16 @@ Remove one entity, with an optional cosmetic effect.
 | `ctx` | string | Kube context name |
 | `key` | string | Entity key |
 | `effect` | string | Optional cosmetic effect name |
+
+### `belt.load`
+
+Set the items shown riding on one kt-belt. The mod draws at most 8 per belt; a longer list shows the first 8 and is reported in the reply's `errors`. Items are cosmetic, stay until the next load, and leave with the belt.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ctx` | string | Kube context name |
+| `key` | string | Entity key of a kt-belt |
+| `items` | []string | Factorio item names in slot order; replaces the previous load, empty clears it |
 
 ### `link.upsert`
 

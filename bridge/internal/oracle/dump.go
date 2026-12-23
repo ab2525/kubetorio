@@ -43,6 +43,7 @@ type Entity struct {
 	Tags       map[string]string `json:"tags,omitempty"`
 	Tint       *Tint             `json:"tint,omitempty"`
 	Appearance *Appearance       `json:"appearance,omitempty"`
+	Items      []string          `json:"items,omitempty"`
 }
 
 // Appearance is the mod's visual treatment of an entity, as exposed by
@@ -465,6 +466,8 @@ func compareEntity(got, want Entity) error {
 		return fmt.Errorf("badges = %v, want %v", got.Badges, want.Badges)
 	case !equalStringMap(got.Tags, want.Tags):
 		return fmt.Errorf("tags = %v, want %v", got.Tags, want.Tags)
+	case !equalStrings(got.Items, want.Items):
+		return fmt.Errorf("items = %v, want %v", got.Items, want.Items)
 	case want.Tint != nil && !equalTint(got.Tint, want.Tint):
 		return fmt.Errorf("tint = %+v, want %+v", got.Tint, want.Tint)
 	case want.Appearance != nil && !equalAppearance(got.Appearance, want.Appearance):
