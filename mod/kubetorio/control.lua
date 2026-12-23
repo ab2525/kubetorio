@@ -768,6 +768,8 @@ local function surface_record(ctx, label)
   return record
 end
 
+-- Creates or adopts the context surface and reconciles its settings, enemies
+-- and plaza. This is expensive, so per-item ops use context_surface instead.
 local function ensure_surface(ctx, label)
   local record = surface_record(ctx, label)
   local surface = game.surfaces[record.name]
@@ -807,6 +809,19 @@ local function ensure_surface(ctx, label)
 
   update_plaza(ctx, surface, record)
   return surface, record
+end
+
+-- The surface for a per-item op. Only the first op for a surface pays for
+-- ensure_surface; later drift is reconciled by surface.ensure and ctx.state.
+local function context_surface(ctx)
+  local record = storage.surfaces[ctx]
+  if record ~= nil and record.world_initialized then
+    local surface = game.surfaces[record.name]
+    if surface ~= nil and record.surface_index == surface.index then
+      return surface
+    end
+  end
+  return (ensure_surface(ctx, nil))
 end
 
 local function any_context_disconnected()
@@ -1283,7 +1298,7 @@ local function handle_zone_upsert(op)
     error("caption_size must be a positive number")
   end
 
-  local surface = ensure_surface(ctx, nil)
+  local surface = context_surface(ctx)
   local zone_map = storage.zones[ctx]
   if zone_map == nil then
     zone_map = {}
@@ -1905,7 +1920,7 @@ local function handle_ent_upsert(op)
   local badges = string_array(op.badges, "badges")
   local tags = normalise_tags(op.tags)
 
-  local surface = ensure_surface(ctx, nil)
+  local surface = context_surface(ctx)
   ensure_position_chunk(surface, position)
 
   local entity_map = storage.entities[ctx]
@@ -2056,7 +2071,7 @@ local function handle_link_upsert(op)
     error("link.upsert target is not tracked: " .. to)
   end
 
-  local surface = ensure_surface(ctx, nil)
+  local surface = context_surface(ctx)
   local link_map = storage.links[ctx]
   if link_map == nil then
     link_map = {}
@@ -2174,7 +2189,6 @@ local function handle_alert(op)
     return true
   end
 
-  ensure_surface(ctx, nil)
   local now = game.tick
   local expires_tick = now + ttl * TICKS_PER_SECOND
   local alert = {
