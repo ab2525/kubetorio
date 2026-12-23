@@ -212,6 +212,44 @@ func TestHeadlessKUB38SurfaceZoneOps(t *testing.T) {
 	if final.Frozen || final.CtxState == nil || !final.CtxState.Connected || final.CtxState.Frozen || final.CtxState.Mode != "operate" {
 		t.Fatalf("final ctx state: frozen=%t state=%+v", final.Frozen, final.CtxState)
 	}
+
+	// RAD-68: setting up the surface is expensive, so per-item ops leave an
+	// existing surface alone; surface.ensure and ctx.state reconcile it.
+	alwaysDay := func() bool {
+		t.Helper()
+		return kub38DumpSnapshot(t, server, kubeContext).Surface.AlwaysDay
+	}
+	driftSurface := func() {
+		t.Helper()
+		_, _ = server.Execute(`/silent-command game.surfaces["kt:` + kubeContext + `"].always_day = false`)
+		if alwaysDay() {
+			t.Fatal("could not switch always_day off")
+		}
+	}
+	// The first Lua command only answers with the achievements warning.
+	_, _ = server.Execute("/silent-command rcon.print(1)")
+	driftSurface()
+	header := func(key string, x float64) protocol.EntUpsert {
+		return protocol.EntUpsert{Ctx: kubeContext, Key: key, Proto: "kt-workload-header", Pos: protocol.Position{X: x, Y: 40}}
+	}
+	reply = kub38ApplyOps(t, server, 48, zone, header("a", 70), header("b", 80),
+		protocol.LinkUpsert{Ctx: kubeContext, ID: "a-b", From: "a", To: "b"},
+		protocol.Alert{Ctx: kubeContext, Key: "a", Severity: "info", Text: "hi", TTL: 5})
+	kub38AssertApply(t, reply, 48, 5)
+	if alwaysDay() {
+		t.Fatal("per-item ops set the surface up again")
+	}
+	for i, op := range []protocol.Op{
+		protocol.SurfaceEnsure{Ctx: kubeContext, Label: "Ops Test"},
+		protocol.CtxState{Ctx: kubeContext, Connected: true, ServerVersion: "v1.31.1", Mode: "operate"},
+	} {
+		driftSurface()
+		seq := uint64(49 + i)
+		kub38AssertApply(t, kub38ApplyOps(t, server, seq, op), seq, 1)
+		if !alwaysDay() {
+			t.Fatalf("%T did not reconcile the surface", op)
+		}
+	}
 }
 
 func kub38AssertZoneRender(t *testing.T, zone oracle.Zone, label string) {
