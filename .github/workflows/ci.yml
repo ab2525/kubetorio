@@ -96,6 +96,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           runs="repos/$GITHUB_REPOSITORY/actions/workflows/advisory-review.yml/runs?event=pull_request_target&head_sha=$HEAD_SHA&per_page=1"
+          # The API records pull_request_target runs under the PR head, not the base.
           # Both workflows start on the same event, so this commit's run may lag.
           for _ in 1 2 3 4 5 6; do
             state=$(gh api "$runs" --jq '.workflow_runs[0] | .conclusion // .status // ""') || state=
