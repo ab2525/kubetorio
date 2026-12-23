@@ -4,6 +4,28 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-23 — RAD-51: belt items are sprites, set by `belt.load`
+
+- **Sprites, not item stacks.** `belt.load` draws `item/<name>` render objects
+  that target the `kt-belt` entity. Real items could be picked up by players
+  and `kt-inserter`s, would flow onto the next belt (so a belt's contents
+  would drift from the wanted set) and would land in a player's inventory when
+  the belt is mined. Sprites have none of those paths, and the engine removes
+  them with the belt.
+- **Whole list, slot order.** `items` replaces the previous load; an identical
+  list leaves the sprites alone and an empty one clears the belt. A belt that
+  `ent.upsert` moves keeps its load. A resync does not clear the load of a
+  belt it keeps, so send an empty `items` to clear one.
+- **Cap of 8**, the slot count of a vanilla belt tile. A longer list draws the
+  first 8 and returns an op error naming both numbers, so that op is not
+  counted in `applied`. A sender should trim to the cap: the reconciler treats
+  any op error as a reason to resync. Nothing in the bridge sends `belt.load`
+  yet.
+- **Motion.** Sprites do not ride a belt by themselves, so the mod updates
+  their offsets every 2 ticks at vanilla belt speed, for loaded belts only.
+  This is recurring Lua work, unlike the pod animation (spike S4); raise
+  `BELT_ITEM_INTERVAL` if many loaded belts make it show up in a profile.
+
 ## 2026-12-20 — KUB-51: kind e2e harness and live read-only scenarios
 
 - **Harness.** `test/e2e` is now also a Go module

@@ -53,6 +53,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		},
 		EntStatus{Ctx: "kind-a", Key: "pod/abc-123", Status: "pending", Badges: []string{"waiting"}},
 		EntRemove{Ctx: "kind-a", Key: "pod/abc-123", Effect: "explosion"},
+		BeltLoad{Ctx: "kind-a", Key: "belt/feed", Items: []string{"iron-plate"}},
 		LinkUpsert{Ctx: "kind-a", ID: "link-1", From: "pod/a", To: "service/b", Style: "belt"},
 		LinkRemove{Ctx: "kind-a", ID: "link-1"},
 		Alert{Ctx: "kind-a", Key: "pod/a", Severity: "warning", Text: "BackOff", TTL: 60},

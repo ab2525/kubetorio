@@ -26,6 +26,11 @@ local DUMP_PAGE_SIZE = 100
 local TICKS_PER_SECOND = 60
 local ALERT_CLEANUP_INTERVAL = 30
 
+-- belt.load draws at most this many items per belt: four slots on each of
+-- the two lanes, the same as a full vanilla belt tile.
+local BELT_ITEM_CAP = 8
+local BELT_ITEM_INTERVAL = 2
+
 -- Link style names are intentionally open: an unknown style keeps the
 -- caller's string for the oracle but renders with the default line. This
 -- keeps new bridge-side styles from breaking an older mod.
@@ -182,6 +187,7 @@ local function ensure_storage()
   storage.links = storage.links or {}
   storage.alerts = storage.alerts or {}
   storage.registrations = storage.registrations or {}
+  storage.belt_loads = storage.belt_loads or {}
   if storage.frozen == nil then
     storage.frozen = false
   end
@@ -307,6 +313,21 @@ local function storage_summary(context)
   }
 end
 
+-- Names of the items drawn on a belt, or nil for any other prototype.
+local function belt_items_dump(record)
+  if record.entity.name ~= "kt-belt" then
+    return nil
+  end
+  local names = {}
+  local cargo = storage.belt_loads[record.entity.unit_number]
+  for _, item in ipairs(cargo ~= nil and cargo.items or {}) do
+    if item.sprite.valid then
+      names[#names + 1] = item.name
+    end
+  end
+  return json_array(names)
+end
+
 local function entity_dump(key, record)
   local entity = record.entity
   if entity == nil or not entity.valid then
@@ -328,6 +349,7 @@ local function entity_dump(key, record)
     tags = record.tags,
     tint = appearance.tint,
     appearance = appearance,
+    items = belt_items_dump(record),
   }
 end
 
@@ -1528,6 +1550,8 @@ local function clear_unit_tracking(record)
   end
   if record.unit_number ~= nil then
     storage.by_unit[record.unit_number] = nil
+    -- The item sprites target the belt, so the engine removes them with it.
+    storage.belt_loads[record.unit_number] = nil
   end
 end
 
@@ -1694,6 +1718,100 @@ local function update_link_render(surface, link, from_entity, to_entity)
   return object.id
 end
 
+-- Belt items are sprites, not item stacks: players and inserters cannot take
+-- them, they do not flow onto the next belt and nothing can spill. Each item
+-- keeps its slot and slides along the belt at the vanilla belt speed.
+local function belt_item_offset(direction, index)
+  local slot = math.floor((index - 1) / 2) / 4
+  local along = (slot + game.tick / 32) % 1 - 0.5
+  local across = index % 2 == 1 and -0.23 or 0.23
+  if direction == defines.direction.east then
+    return { along, across }
+  elseif direction == defines.direction.south then
+    return { -across, along }
+  elseif direction == defines.direction.west then
+    return { -along, -across }
+  end
+  return { across, -along }
+end
+
+local function set_belt_items(record, names)
+  local entity = record.entity
+  local cargo = storage.belt_loads[record.unit_number]
+  local current = {}
+  for index, item in ipairs(cargo ~= nil and cargo.items or {}) do
+    current[index] = item.name
+  end
+  if table.concat(current, "\0") == table.concat(names, "\0") then
+    return
+  end
+
+  for _, item in ipairs(cargo ~= nil and cargo.items or {}) do
+    if item.sprite.valid then
+      item.sprite.destroy()
+    end
+  end
+  local items = {}
+  for index, name in ipairs(names) do
+    items[index] = {
+      name = name,
+      sprite = rendering.draw_sprite({
+        sprite = "item/" .. name,
+        surface = entity.surface,
+        target = { entity = entity, offset = belt_item_offset(entity.direction, index) },
+        x_scale = 0.5,
+        y_scale = 0.5,
+        render_layer = "item",
+      }),
+    }
+  end
+  storage.belt_loads[record.unit_number] = #items > 0 and { entity = entity, items = items } or nil
+end
+
+local function move_belt_items()
+  for _, cargo in pairs(storage.belt_loads or {}) do
+    if cargo.entity.valid then
+      local direction = cargo.entity.direction
+      for index, item in ipairs(cargo.items) do
+        if item.sprite.valid then
+          item.sprite.target = { entity = cargo.entity, offset = belt_item_offset(direction, index) }
+        end
+      end
+    end
+  end
+end
+
+local function handle_belt_load(op)
+  local ctx = require_ctx(op)
+  local key = non_empty_string(op.key, "key")
+  local names = string_array(op.items, "items")
+  local record, entity = tracked_entity(ctx, key)
+  if entity == nil then
+    error("belt.load for untracked entity " .. key)
+  end
+  if entity.name ~= "kt-belt" then
+    error("belt.load target is not a kt-belt: " .. key)
+  end
+  for _, name in ipairs(names) do
+    if prototypes.item[name] == nil then
+      error("belt.load has unknown item " .. name)
+    end
+  end
+
+  local requested = #names
+  for index = requested, BELT_ITEM_CAP + 1, -1 do
+    names[index] = nil
+  end
+  ensure_entity_tracking(ctx, key, record)
+  set_belt_items(record, names)
+  if requested > BELT_ITEM_CAP then
+    -- The capped load is already drawn; the error only reports the excess.
+    error("belt.load for " .. key .. " wants " .. requested
+      .. " items; showing the cap of " .. BELT_ITEM_CAP)
+  end
+  return true
+end
+
 local function handle_ent_upsert(op)
   local ctx = require_ctx(op)
   local key = non_empty_string(op.key, "key")
@@ -1746,7 +1864,9 @@ local function handle_ent_upsert(op)
     record.dir = direction
     record.gen = generation
   else
+    local cargo = nil
     if record ~= nil then
+      cargo = storage.belt_loads[record.unit_number]
       destroy_entity_record(ctx, key)
     end
 
@@ -1775,6 +1895,14 @@ local function handle_ent_upsert(op)
     }
     entity_map[key] = record
     register_tracked_entity(ctx, key, record)
+    if cargo ~= nil and proto == "kt-belt" then
+      -- A moved belt is a new entity; its load rides along.
+      local names = {}
+      for index, item in ipairs(cargo.items) do
+        names[index] = item.name
+      end
+      set_belt_items(record, names)
+    end
   end
   apply_entity_appearance(ctx, key, record)
   return true
@@ -2065,6 +2193,7 @@ end
 script.on_event(defines.events.on_built_entity, handle_player_built)
 script.on_event(defines.events.on_object_destroyed, handle_object_destroyed)
 script.on_nth_tick(ALERT_CLEANUP_INTERVAL, expire_alerts)
+script.on_nth_tick(BELT_ITEM_INTERVAL, move_belt_items)
 
 local function normalise_generation(raw, name)
   if type(raw) ~= "number" or raw ~= math.floor(raw) or raw < 0 then
@@ -2142,6 +2271,7 @@ local op_handlers = {
   ["ent.upsert"] = handle_ent_upsert,
   ["ent.status"] = handle_ent_status,
   ["ent.remove"] = handle_ent_remove,
+  ["belt.load"] = handle_belt_load,
   ["link.upsert"] = handle_link_upsert,
   ["link.remove"] = handle_link_remove,
   ["alert"] = handle_alert,

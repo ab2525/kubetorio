@@ -17,6 +17,7 @@ const (
 	OpEntUpsert     = "ent.upsert"
 	OpEntStatus     = "ent.status"
 	OpEntRemove     = "ent.remove"
+	OpBeltLoad      = "belt.load"
 	OpLinkUpsert    = "link.upsert"
 	OpLinkRemove    = "link.remove"
 	OpAlert         = "alert"
@@ -120,6 +121,13 @@ type EntRemove struct {
 	Effect string `json:"effect" doc:"Optional cosmetic effect name"`
 }
 
+// BeltLoad sets the complete list of items shown riding on a kt-belt entity.
+type BeltLoad struct {
+	Ctx   string   `json:"ctx" doc:"Kube context name"`
+	Key   string   `json:"key" doc:"Entity key of a kt-belt"`
+	Items []string `json:"items" doc:"Factorio item names in slot order; replaces the previous load, empty clears it"`
+}
+
 // LinkUpsert creates or updates a drawn line between two entity keys.
 type LinkUpsert struct {
 	Ctx   string `json:"ctx" doc:"Kube context name"`
@@ -180,6 +188,7 @@ type (
 	EntUpsertOp     = EntUpsert
 	EntStatusOp     = EntStatus
 	EntRemoveOp     = EntRemove
+	BeltLoadOp      = BeltLoad
 	LinkUpsertOp    = LinkUpsert
 	LinkRemoveOp    = LinkRemove
 	AlertOp         = Alert
@@ -196,6 +205,7 @@ func (ZoneRemove) OpName() string    { return OpZoneRemove }
 func (EntUpsert) OpName() string     { return OpEntUpsert }
 func (EntStatus) OpName() string     { return OpEntStatus }
 func (EntRemove) OpName() string     { return OpEntRemove }
+func (BeltLoad) OpName() string      { return OpBeltLoad }
 func (LinkUpsert) OpName() string    { return OpLinkUpsert }
 func (LinkRemove) OpName() string    { return OpLinkRemove }
 func (Alert) OpName() string         { return OpAlert }
@@ -211,6 +221,7 @@ func (ZoneRemove) isOp()    {}
 func (EntUpsert) isOp()     {}
 func (EntStatus) isOp()     {}
 func (EntRemove) isOp()     {}
+func (BeltLoad) isOp()      {}
 func (LinkUpsert) isOp()    {}
 func (LinkRemove) isOp()    {}
 func (Alert) isOp()         {}
@@ -261,6 +272,14 @@ func (o EntStatus) MarshalJSON() ([]byte, error) {
 func (o EntRemove) MarshalJSON() ([]byte, error) {
 	type plain EntRemove
 	return marshalOp(OpEntRemove, plain(o))
+}
+func (o BeltLoad) MarshalJSON() ([]byte, error) {
+	type plain BeltLoad
+	p := plain(o)
+	if p.Items == nil {
+		p.Items = []string{}
+	}
+	return marshalOp(OpBeltLoad, p)
 }
 func (o LinkUpsert) MarshalJSON() ([]byte, error) {
 	type plain LinkUpsert
@@ -340,6 +359,8 @@ func DecodeOp(raw json.RawMessage) (Op, error) {
 		op = &EntStatus{}
 	case OpEntRemove:
 		op = &EntRemove{}
+	case OpBeltLoad:
+		op = &BeltLoad{}
 	case OpLinkUpsert:
 		op = &LinkUpsert{}
 	case OpLinkRemove:
@@ -391,6 +412,7 @@ var opRegistrations = []opRegistration{
 	{OpEntUpsert, "Create or update one entity.", EntUpsert{}},
 	{OpEntStatus, "Cheap status-only update for one entity.", EntStatus{}},
 	{OpEntRemove, "Remove one entity, with an optional cosmetic effect.", EntRemove{}},
+	{OpBeltLoad, "Set the items shown riding on one kt-belt. The mod draws at most 8 per belt; a longer list shows the first 8 and is reported in the reply's `errors`. Items are cosmetic, stay until the next load, and leave with the belt.", BeltLoad{}},
 	{OpLinkUpsert, "Create or update a drawn line between two entities.", LinkUpsert{}},
 	{OpLinkRemove, "Remove a drawn line.", LinkRemove{}},
 	{OpAlert, "Raise a map alert at the involved object.", Alert{}},
