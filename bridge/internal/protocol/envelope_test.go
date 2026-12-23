@@ -43,6 +43,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 			Ctx: "kind-a", ID: "ns/demo", Kind: "namespace",
 			Rect: Rect{X: 1, Y: 2, W: 64, H: 64}, Label: "demo",
 			Tint: Tint{R: 0.1, G: 0.2, B: 0.3, A: 1}, Flags: []string{"border", "tag"},
+			Caption: "DEMO 3", CaptionSize: 6,
 		},
 		ZoneRemove{Ctx: "kind-a", ID: "ns/old"},
 		EntUpsert{

@@ -75,8 +75,8 @@ type CtxState struct {
 	Mode          string `json:"mode" doc:"Context mode: observe, dryrun or operate"`
 }
 
-// ZoneUpsert creates or updates a district: tiles, border, nameplate and map
-// tag.
+// ZoneUpsert creates or updates a district: tiles, border, nameplate, map tag
+// and an optional large caption.
 type ZoneUpsert struct {
 	Ctx   string   `json:"ctx" doc:"Kube context name"`
 	ID    string   `json:"id" doc:"Stable zone identifier"`
@@ -85,6 +85,9 @@ type ZoneUpsert struct {
 	Label string   `json:"label" doc:"Display label"`
 	Tint  Tint     `json:"tint" doc:"Zone tint"`
 	Flags []string `json:"flags" doc:"Implementation flags understood by the mod"`
+
+	Caption     string  `json:"caption,omitempty" doc:"Optional large text above the plot, readable when zoomed out; cut with … to the plot's width. Absent or empty draws none and removes an earlier one"`
+	CaptionSize float64 `json:"caption_size,omitempty" yaml:"caption_size" doc:"Optional caption text scale, above 0; 5 when absent"`
 }
 
 // ZoneRemove clears a zone's plot.
@@ -407,7 +410,7 @@ type opRegistration struct {
 var opRegistrations = []opRegistration{
 	{OpSurfaceEnsure, "Create the context surface if it is missing.", SurfaceEnsure{}},
 	{OpCtxState, "Update the plaza display; freeze intents while disconnected.", CtxState{}},
-	{OpZoneUpsert, "Create or update a district: tiles, border, nameplate and map tag.", ZoneUpsert{}},
+	{OpZoneUpsert, "Create or update a district: tiles, border, nameplate, map tag and an optional large caption.", ZoneUpsert{}},
 	{OpZoneRemove, "Clear a district plot.", ZoneRemove{}},
 	{OpEntUpsert, "Create or update one entity.", EntUpsert{}},
 	{OpEntStatus, "Cheap status-only update for one entity.", EntStatus{}},
