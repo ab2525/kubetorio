@@ -1,0 +1,18 @@
+{
+  "v": 1,
+  "project": "RAD",
+  "at": "2026-12-23T06:30:00Z",
+  "stations": [
+    { "id": "build", "label": "Build", "count": 3, "blocked": 1, "oldestSince": "2026-12-23T05:10:00Z" }
+  ],
+  "items": [
+    { "key": "RAD-12", "station": "build", "since": "2026-12-23T05:10:00Z", "blocked": false, "needsPerson": false, "worker": "s-1" }
+  ],
+  "workers": [
+    { "id": "s-1", "station": "build", "engine": "claude-code", "state": "working", "item": "RAD-12", "since": "2026-12-23T05:12:00Z" }
+  ],
+  "flows": [
+    { "from": "ready", "to": "build", "moved24h": 7 }
+  ],
+  "desk": { "waiting": 2, "oldestSince": "2026-12-23T04:00:00Z", "decidedToday": 3, "budget": 8 }
+}
