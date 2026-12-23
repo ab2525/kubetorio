@@ -304,6 +304,22 @@ test("prepareDiffChunks escapes C1 terminal controls in paths", () => {
   }
 });
 
+test("prepareDiffChunks names the new path of a pure rename", () => {
+  const dir = tempDir("kubetorio-review-rename-");
+  try {
+    const raw = join(dir, "raw.diff");
+    writeFileSync(
+      raw,
+      "diff --git a/old.txt b/b/new.txt\nsimilarity index 100%\n" +
+        "rename from old.txt\nrename to b/new.txt\n",
+    );
+    const prepared = prepareDiffChunks(raw, join(dir, "rename.diff"));
+    assert.deepEqual(prepared.chunks[0].files, ["b/new.txt"]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("prepareDiffChunks reads paths containing b/", () => {
   const dir = tempDir("kubetorio-review-b-path-");
   try {
@@ -888,6 +904,7 @@ else process.exit(1);
     assert.equal(run.status, 0, run.stderr);
     assert.match(run.stdout, /Looks good\. Ship\./);
     assert.match(run.stdout, /Not checked:.*later chunks were not reviewed/);
+    assert.doesNotMatch(run.stdout, /complete diff/);
     assert.match(run.stderr, /Partial review: chunk/);
   } finally {
     rmSync(dir, { recursive: true, force: true });

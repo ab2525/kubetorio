@@ -111,6 +111,9 @@ export function parsePiJson(stdout) {
     } catch {
       return { ok: false, reason: "malformed", detail: "non-JSON stdout" };
     }
+    if (typeof event?.type !== "string") {
+      return { ok: false, reason: "malformed", detail: "stdout line is not a Pi event" };
+    }
 
     if (event.type === "agent_end") {
       sawAgentEnd = true;
@@ -213,7 +216,7 @@ export function sanitizeReviewText(input, secretValues = []) {
   let text = input
     .replace(/\r\n/g, "\n")
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "")
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, "")
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, "")
     .replace(/<!--[\s\S]*?-->/g, "")
     .trim();
 
@@ -236,7 +239,7 @@ export function sanitizeReviewText(input, secretValues = []) {
   }
 
   const findings = hasSeverityHeading(text);
-  const noFindings = /^Looks good\. Ship\.\s+\S+/m.test(text);
+  const noFindings = /^Looks good\. Ship\.\s+Checked\b/m.test(text);
   const verdict = /^Verdict:\s+\S+/m.test(text);
   const shipVerdict = /^Verdict:\s+Ship\.?\s*$/im.test(text);
   const findingCount = (text.match(/^\d+\.\s+\S/gm) || []).length;
@@ -245,6 +248,9 @@ export function sanitizeReviewText(input, secretValues = []) {
   if (findings) {
     if (!verdict || noFindings) {
       return { ok: false, reason: "malformed", detail: "findings without verdict" };
+    }
+    if (shipVerdict && /^(?:#{1,6}\s*|\*\*)Must fix\b/im.test(text)) {
+      return { ok: false, reason: "malformed", detail: "must-fix findings with a ship verdict" };
     }
     if (findingCount === 0 || findingCount > MAX_FINDINGS) {
       return { ok: false, reason: "malformed", detail: "invalid finding count" };

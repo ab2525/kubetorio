@@ -327,3 +327,18 @@ test("parseReview keeps finding bodies with their section", () => {
   assert.equal(parsed.findings[0].reference.start, 12);
   assert.equal(parsed.findings[0].reference.end, 16);
 });
+
+test("aggregateReviewTexts accepts a reference without backticks", () => {
+  const plain = findingReview({
+    summary: "Changes `parse`.",
+    title: "Crash",
+    reference: "src/a.ts:L10-L12",
+  }).replace("`src/a.ts:L10-L12`", "src/a.ts:L10-L12");
+  assert.equal(sanitizeReviewText(plain).ok, true);
+  assert.deepEqual(parseReview(plain).findings[0].reference, {
+    path: "src/a.ts",
+    start: 10,
+    end: 12,
+  });
+  assert.equal(aggregateReviewTexts([plain]).ok, true);
+});
