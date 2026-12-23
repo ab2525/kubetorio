@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"time"
 )
 
@@ -130,12 +131,7 @@ func (s *Snapshot) validate() error {
 	if s.At.IsZero() {
 		return errors.New(`snapshot has no "at" time`)
 	}
-	// Without these the floor would draw as empty. An empty items list is fine.
-	// The contract promises all six stations but its own example lists one, so
-	// only a snapshot with none is refused.
-	if len(s.Stations) == 0 {
-		return errors.New("snapshot has no stations")
-	}
+	// Without it the floor would draw as empty. An empty list is fine.
 	if s.Items == nil {
 		return errors.New("snapshot has no items list")
 	}
@@ -143,6 +139,11 @@ func (s *Snapshot) validate() error {
 	for i, station := range s.Stations {
 		if err := checkStation(station.ID); err != nil {
 			return fmt.Errorf("stations[%d]: %w", i, err)
+		}
+	}
+	for _, p := range plots {
+		if !slices.ContainsFunc(s.Stations, func(station Station) bool { return station.ID == p.id }) {
+			return fmt.Errorf("snapshot has no station %q", p.id)
 		}
 	}
 	for i, item := range s.Items {
