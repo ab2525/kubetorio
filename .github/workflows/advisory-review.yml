@@ -1,16 +1,21 @@
 name: Advisory review
 
-# pull_request_target is deliberate. The workflow and every helper it executes
-# come from the base branch. The PR head is only checked out as data for the
-# unprivileged reviewer; no PR-controlled script is run.
+# Started by hand only: the review is paid and normally runs once per ticket with
+# `make review`. Do not add a push or pull request trigger. The helpers come from
+# main. The PR head is only checked out as data for the unprivileged reviewer; no
+# PR-controlled script is run.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Pull request number to review
+        required: true
+        type: number
 
 permissions: {}
 
 concurrency:
-  group: advisory-review-${{ github.event.pull_request.number }}
+  group: advisory-review-${{ inputs.pr_number }}
   cancel-in-progress: true
 
 jobs:
@@ -24,14 +29,12 @@ jobs:
       pull-requests: read
       id-token: write
     steps:
-      # checkout before v6.0.3 reads this repository's 64-character SHA-256
-      # base.sha as a branch name and fails.
       - name: Check out trusted workflow files and base code
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: refs/heads/main
           path: trusted
           fetch-depth: 1
           persist-credentials: false
@@ -42,7 +45,7 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: refs/pull/${{ github.event.pull_request.number }}/head
+          ref: refs/pull/${{ inputs.pr_number }}/head
           path: head
           fetch-depth: 1
           persist-credentials: false
@@ -68,7 +71,7 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ inputs.pr_number }}
         run: |
           mkdir -p "$RUNNER_TEMP/advisory-review-input"
           gh pr diff "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" \
@@ -81,7 +84,7 @@ jobs:
         uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ vars.KUBETORIO_BEDROCK_REVIEW_ROLE_ARN }}
-          role-session-name: kubetorio-review-${{ github.event.pull_request.number }}-${{ github.run_id }}
+          role-session-name: kubetorio-review-${{ inputs.pr_number }}-${{ github.run_id }}
           aws-region: ${{ vars.KUBETORIO_BEDROCK_REVIEW_REGION || 'us-east-1' }}
           audience: sts.amazonaws.com
 
@@ -122,7 +125,7 @@ jobs:
         env:
           GIT_DEFAULT_HASH: sha256
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: refs/heads/main
           path: trusted
           fetch-depth: 1
           persist-credentials: false
@@ -139,6 +142,6 @@ jobs:
         if: always()
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_NUMBER: ${{ inputs.pr_number }}
           REVIEW_RESULT_FILE: ${{ runner.temp }}/advisory-review-result/result.json
         run: node "${{ github.workspace }}/trusted/.github/advisory-reviewer/publish-review.mjs"

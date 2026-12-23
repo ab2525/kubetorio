@@ -1,8 +1,11 @@
 # Advisory review setup and operations
 
-KUB-139 adds an advisory Ergo/Ponytail review to pull requests. It is separate
-from `.github/workflows/ci.yml`; build, test, lint and the headless jobs remain
-the merge gate. The reviewer reports findings and never edits code.
+KUB-139 adds an advisory Ergo/Ponytail review of pull requests. The review is
+paid, so run it once per ticket, locally, with `make review`. The GitHub workflow
+only starts when a person runs it by hand; opening or pushing to a pull request
+does not start it. It is separate from `.github/workflows/ci.yml`; build, test,
+lint and the headless jobs remain the merge gate. The reviewer reports findings
+and never edits code.
 
 ## Local review before a PR
 
@@ -96,6 +99,13 @@ sensitive data; delete them when done.
 
 ## What runs
 
+Nothing runs by itself. To review pull request 42 on GitHub, use Actions >
+Advisory review > Run workflow on `main`, or:
+
+```sh
+gh workflow run advisory-review.yml --ref main -f pr_number=42
+```
+
 `.github/workflows/advisory-review.yml` has two jobs:
 
 1. `review` reads the PR diff and checks it out as data, then runs Pi in print
@@ -106,7 +116,7 @@ sensitive data; delete them when done.
    It is the only job with `pull-requests: write`. It never checks out PR code.
 
 The comment contains a hidden `kubetorio-advisory-review:v1` marker. Later
-pushes update that comment; duplicate marker comments created by the workflow
+runs update that comment; duplicate marker comments created by the workflow
 are removed. Chunked reviews are aggregated into this one comment, so a large
 PR does not produce a comment per chunk. Reviewer failures, timeouts,
 malformed output and missing configuration produce an infrastructure notice
@@ -114,9 +124,9 @@ that explicitly says it is not a code finding. The job is `continue-on-error`;
 do not add it to required status checks. Consider a blocking policy only after
 measuring precision on real PRs.
 
-The workflow uses `pull_request_target` so fork PRs cannot replace the workflow
-or helper scripts. The workflow, helpers and base checkout come from the PR
-base SHA. The PR head is only review input:
+The workflow uses `workflow_dispatch`, which only people with write access can
+start. The helpers and the base checkout come from `main`, so a PR cannot
+replace them. The PR head is only review input:
 
 - `npm ci` runs in the trusted base checkout, never in the PR checkout.
 - No PR title, body or branch name is interpolated into a prompt or shell
@@ -180,10 +190,12 @@ reviewer.
 
 ### 3. Create the least-privilege role
 
-Replace `ACCOUNT_ID` below. This trust policy accepts only this repository's
-pull-request tokens, and only when the job is the workflow pinned on `main`.
-The exact `job_workflow_ref` is what prevents a modified PR workflow from
-using the role.
+Replace `ACCOUNT_ID` below. This trust policy accepts only manual runs in this
+repository on `main`, and only when the job is the workflow pinned on `main`.
+The exact `job_workflow_ref` is what prevents a modified workflow on another
+branch from using the role. The numbers in `sub` are the owner and repository
+IDs; `gh api repos/ab2525/kubetorio/actions/oidc/customization/sub` prints the
+prefix.
 
 ```json
 {
@@ -198,8 +210,8 @@ using the role.
       "Condition": {
         "StringEquals": {
           "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-          "token.actions.githubusercontent.com:sub": "repo:ab2525/kubetorio:pull_request",
-          "token.actions.githubusercontent.com:event_name": "pull_request_target"
+          "token.actions.githubusercontent.com:sub": "repo:ab2525@778283/kubetorio@1480067641:ref:refs/heads/main",
+          "token.actions.githubusercontent.com:event_name": "workflow_dispatch"
         },
         "StringLike": {
           "token.actions.githubusercontent.com:job_workflow_ref": "ab2525/kubetorio/.github/workflows/advisory-review.yml@refs/heads/main"
@@ -254,44 +266,12 @@ No AWS access key or secret belongs in repository secrets. If the role
 variable is empty, the workflow skips the model call and posts a clear setup
 notice instead of failing CI.
 
-### 5. Allow `pull_request_target` for this workflow
+### 5. Remove the old `pull_request_target` policy
 
-GitHub blocks `pull_request_target` in public repositories
-[by default](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
-Until a repository administrator adds an Actions policy that allows it, every
-run ends in `startup_failure` with no jobs and no log. In Settings > Actions >
-Policies, create an active policy that targets only
-`.github/workflows/advisory-review.yml` and allows only the
-`pull_request_target` event, or run:
-
-```sh
-gh api -X POST repos/ab2525/kubetorio/actions/policies --input - <<'JSON'
-{
-  "name": "Allow pull_request_target for the advisory review",
-  "enforcement": "active",
-  "conditions": {
-    "workflow_path": {
-      "include": [".github/workflows/advisory-review.yml"],
-      "exclude": []
-    }
-  },
-  "rules": [
-    {
-      "type": "restrict_action_events",
-      "parameters": { "allowed_events": ["pull_request_target"] }
-    }
-  ]
-}
-JSON
-```
-
-Keep the policy scoped to this one file, so the default block still covers any
-other workflow. To check it, close and reopen a pull request: the "Advisory
-review" run should have a `review` and a `publish` job.
-
-The workflow starts reviewing PRs after it has landed on the base branch.
-`pull_request_target` reads the workflow from the base branch, so the PR that
-first introduces it cannot review itself.
+When the workflow ran on `pull_request_target`, it needed an Actions policy
+named "Allow pull_request_target for the advisory review". That policy allows
+only that event for this file, so it blocks manual runs. Delete it in Settings >
+Actions > Policies. No policy is needed for `workflow_dispatch`.
 
 ## Cost and latency
 
@@ -358,11 +338,9 @@ The fixtures are in `test/advisory-review/fixtures/`.
 ## Troubleshooting
 
 - **`startup_failure`, no jobs, no log:** open the run's page on GitHub; the
-  reason is under Annotations and is not in the API. "GitHub restricts
-  `pull_request_target` on public repositories by default" means the policy in
-  setup step 5 is missing. The `advisory-review-health` job in `ci.yml` puts a
-  warning on the PR when its advisory run ended this way or never appeared.
-- **Setup comment on every PR:** the role variable is empty. Add
+  reason is under Annotations and is not in the API. If it says the
+  `workflow_dispatch` event is not allowed, delete the policy in setup step 5.
+- **Setup comment on the PR:** the role variable is empty. Add
   `KUBETORIO_BEDROCK_REVIEW_ROLE_ARN`; no AWS keys are needed.
 - **AWS credentials notice:** check the role trust conditions, the OIDC
   provider, the role ARN, and that the workflow path/ref still matches
