@@ -80,3 +80,24 @@ jobs:
           sudo mv /tmp/kubectl /usr/local/bin/kubectl
       - name: Live read-only scenarios (kind + headless Factorio + bridge)
         run: make e2e-live FACTORIO_IMAGE=kubetorio-factorio:ci
+
+  # Warns, never fails: the reviewer is advisory. A startup failure has no jobs
+  # and no log, so nothing else on the pull request shows it.
+  advisory-review-health:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Warn if the advisory review could not start
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/advisory-review.yml/runs?per_page=1" --jq '.workflow_runs[0].conclusion // "none yet"'); then
+            echo "::warning title=Advisory review::Could not read the latest advisory review run."
+            exit 0
+          fi
+          echo "latest advisory review run: $conclusion"
+          if [ "$conclusion" = startup_failure ]; then
+            echo "::warning title=Advisory review is not running::Its latest run ended in startup_failure. See Troubleshooting in docs/ADVISORY_REVIEW.md."
+          fi

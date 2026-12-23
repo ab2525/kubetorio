@@ -145,7 +145,7 @@ enabled.
 | Pi | `@earendil-works/pi-coding-agent` **1.10.0**, exact version in `package.json` and `package-lock.json` |
 | Ponytail | **5.4.0**, commit `4b36f09c2754e7663f93afe1ee8b79b684e59356`; vendored `skills/ponytail-review/SKILL.md` with SHA-256 `d8cd6b9566e0c92907a6fd9a503860a4e332548f4a2c078aba63ab213d5a89da` |
 | Ergo | `us.amazon.ergo-1.0` (US cross-region inference profile) |
-| Actions | checkout 4.4.0, setup-node 4.4.0, configure-aws-credentials 4.3.1, upload-artifact 4.6.2, download-artifact 4.3.0; full commit SHAs |
+| Actions | checkout 6.1.0 (6.0.3 is the first release that accepts a 64-character SHA-256 commit as `ref`), setup-node 4.4.0, configure-aws-credentials 4.3.1, upload-artifact 4.6.2, download-artifact 4.3.0; full commit SHAs |
 
 `PONYTAIL-PROVENANCE.md` describes the prompt update procedure. The vendored
 prompt is MIT licensed; its license is in `ponytail-LICENSE.txt`.
@@ -254,6 +254,41 @@ No AWS access key or secret belongs in repository secrets. If the role
 variable is empty, the workflow skips the model call and posts a clear setup
 notice instead of failing CI.
 
+### 5. Allow `pull_request_target` for this workflow
+
+GitHub blocks `pull_request_target` in public repositories
+[by default](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target#default-policy-for-pull_request_target).
+Until a repository administrator adds an Actions policy that allows it, every
+run ends in `startup_failure` with no jobs and no log. In Settings > Actions >
+Policies, create an active policy that targets only
+`.github/workflows/advisory-review.yml` and allows only the
+`pull_request_target` event, or run:
+
+```sh
+gh api -X POST repos/ab2525/kubetorio/actions/policies --input - <<'JSON'
+{
+  "name": "Allow pull_request_target for the advisory review",
+  "enforcement": "active",
+  "conditions": {
+    "workflow_path": {
+      "include": [".github/workflows/advisory-review.yml"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {
+      "type": "restrict_action_events",
+      "parameters": { "allowed_events": ["pull_request_target"] }
+    }
+  ]
+}
+JSON
+```
+
+Keep the policy scoped to this one file, so the default block still covers any
+other workflow. To check it, close and reopen a pull request: the "Advisory
+review" run should have a `review` and a `publish` job.
+
 The workflow starts reviewing PRs after it has landed on the base branch.
 `pull_request_target` reads the workflow from the base branch, so the PR that
 first introduces it cannot review itself.
@@ -322,6 +357,11 @@ The fixtures are in `test/advisory-review/fixtures/`.
 
 ## Troubleshooting
 
+- **`startup_failure`, no jobs, no log:** open the run's page on GitHub; the
+  reason is under Annotations and is not in the API. "GitHub restricts
+  `pull_request_target` on public repositories by default" means the policy in
+  setup step 5 is missing. The `advisory-review-health` job in `ci.yml` puts a
+  warning on the PR when the latest advisory run ended this way.
 - **Setup comment on every PR:** the role variable is empty. Add
   `KUBETORIO_BEDROCK_REVIEW_ROLE_ARN`; no AWS keys are needed.
 - **AWS credentials notice:** check the role trust conditions, the OIDC
