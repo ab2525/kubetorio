@@ -92,6 +92,7 @@ func TestHeadlessRAD54Floor(t *testing.T) {
 		return edit(content, "2026-12-23T06:30:00Z", at.UTC().Format(time.RFC3339))
 	}
 	moved := edit(edit(string(example), `"RAD-12", "station": "build"`, `"RAD-12", "station": "review"`), `"count": 3`, `"count": 2`)
+	moved = edit(moved, `"label": "Review", "count": 0`, `"label": "Review", "count": 1`)
 	// An hour ahead stays fresh for the whole test.
 	later := time.Now().Add(time.Hour)
 	fresh, movedFresh := writtenAt(string(example), later), writtenAt(moved, later)
@@ -253,17 +254,22 @@ func timeFloorUpdate(t *testing.T, ctx context.Context, server *Server) {
 			"key": fmt.Sprintf("RAD-%d", n), "station": stations[n%len(stations)], "since": now.Add(time.Duration(n-500) * time.Minute),
 		})
 	}
-	// A station the file leaves out counts what stands there.
-	snapshot := map[string]any{
-		"v": floor.Version, "project": "RAD", "at": now, "items": items,
-		"stations": []map[string]any{{"id": "desk", "count": 0}},
-	}
+	snapshot := map[string]any{"v": floor.Version, "project": "RAD", "at": now, "items": items}
 
 	const kubeContext = "floor-500"
 	path := filepath.Join(t.TempDir(), "floor.json")
 	reconciler := world.New(world.WithStatusDebounce(0))
 	update := func(name string) {
 		t.Helper()
+		counts := map[any]int{}
+		for _, item := range items {
+			counts[item["station"]]++
+		}
+		listed := []map[string]any{{"id": "desk"}}
+		for _, id := range stations {
+			listed = append(listed, map[string]any{"id": id, "count": counts[id]})
+		}
+		snapshot["stations"] = listed
 		content, err := json.Marshal(snapshot)
 		if err != nil {
 			t.Fatal(err)

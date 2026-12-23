@@ -14,6 +14,9 @@ import (
 
 const examplePath = "testdata/floor-snapshot-v1.json"
 
+// otherStations are the five besides build.
+const otherStations = `{"id":"desk"},{"id":"intake"},{"id":"ready"},{"id":"review"},{"id":"ship"}`
+
 func readExample(t testing.TB) string {
 	t.Helper()
 	data, err := os.ReadFile(examplePath)
@@ -33,13 +36,20 @@ func TestLoadContractExample(t *testing.T) {
 	}
 	buildOldest, deskOldest := at(5, 10), at(4, 0)
 	want := &Snapshot{
-		Project:  "RAD",
-		At:       at(6, 30),
-		Stations: []Station{{ID: "build", Label: "Build", Count: 3, Blocked: 1, OldestSince: &buildOldest}},
-		Items:    []Item{{Key: "RAD-12", Station: "build", Since: at(5, 10), Worker: "s-1"}},
-		Workers:  []Worker{{ID: "s-1", Station: "build", Engine: "claude-code", State: "working", Item: "RAD-12", Since: at(5, 12)}},
-		Flows:    []Flow{{From: "ready", To: "build", Moved24h: 7}},
-		Desk:     &Desk{Waiting: 2, OldestSince: &deskOldest, DecidedToday: 3, Budget: 8},
+		Project: "RAD",
+		At:      at(6, 30),
+		Stations: []Station{
+			{ID: "build", Label: "Build", Count: 3, Blocked: 1, OldestSince: &buildOldest},
+			{ID: "desk", Label: "Decision desk", Count: 2, OldestSince: &deskOldest},
+			{ID: "intake", Label: "Intake"},
+			{ID: "ready", Label: "Ready"},
+			{ID: "review", Label: "Review"},
+			{ID: "ship", Label: "Ship"},
+		},
+		Items:   []Item{{Key: "RAD-12", Station: "build", Since: at(5, 10), Worker: "s-1"}},
+		Workers: []Worker{{ID: "s-1", Station: "build", Engine: "claude-code", State: "working", Item: "RAD-12", Since: at(5, 12)}},
+		Flows:   []Flow{{From: "ready", To: "build", Moved24h: 7}},
+		Desk:    &Desk{Waiting: 2, OldestSince: &deskOldest, DecidedToday: 3, Budget: 8},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("snapshot = %+v, want %+v", got, want)
@@ -48,8 +58,8 @@ func TestLoadContractExample(t *testing.T) {
 
 func TestDecodeAccepts(t *testing.T) {
 	tests := map[string]string{
-		"unknown fields": `{"v":1,"at":"2026-12-23T06:30:00Z","new":{"a":[1]},"stations":[{"id":"build","new":1}],"items":[]}`,
-		"nulls and empty lists": `{"v":1,"at":"2026-12-23T06:30:00Z","stations":[{"id":"build","oldestSince":null}],` +
+		"unknown fields": `{"v":1,"at":"2026-12-23T06:30:00Z","new":{"a":[1]},"stations":[{"id":"build","new":1},` + otherStations + `],"items":[]}`,
+		"nulls and empty lists": `{"v":1,"at":"2026-12-23T06:30:00Z","stations":[{"id":"build","oldestSince":null},` + otherStations + `],` +
 			`"items":[{"key":"RAD-1","station":"build","worker":null}],"workers":[{"id":"s-1","station":"build","item":null}],"flows":[],"desk":null}`,
 	}
 	for name, input := range tests {
@@ -82,7 +92,8 @@ func TestDecodeRefuses(t *testing.T) {
 		{"unknown flow source", replace(`"from": "ready"`, `"from": "paint"`), `flows[0].from: unknown station "paint"`},
 		{"unknown flow target", replace(`"to": "build"`, `"to": "paint"`), `flows[0].to: unknown station "paint"`},
 		{"no time", `{"v":1,"stations":[{"id":"build"}],"items":[]}`, `no "at" time`},
-		{"no stations", `{"v":1,"at":"2026-12-23T06:30:00Z","items":[]}`, "no stations"},
+		{"no stations", `{"v":1,"at":"2026-12-23T06:30:00Z","items":[]}`, `no station "intake"`},
+		{"a missing station", `{"v":1,"at":"2026-12-23T06:30:00Z","stations":[` + otherStations + `],"items":[]}`, `no station "build"`},
 		{"no items", `{"v":1,"at":"2026-12-23T06:30:00Z","stations":[{"id":"build"}]}`, "no items list"},
 		{"two documents", example + example, "invalid JSON"},
 	}
@@ -150,8 +161,8 @@ func FuzzDecode(f *testing.F) {
 			}
 			return
 		}
-		if snapshot.At.IsZero() || len(snapshot.Stations) == 0 || snapshot.Items == nil {
-			t.Fatalf("accepted an empty floor: %+v", snapshot)
+		if snapshot.At.IsZero() || len(snapshot.Stations) < len(plots) || snapshot.Items == nil {
+			t.Fatalf("accepted an incomplete floor: %+v", snapshot)
 		}
 	})
 }

@@ -20,7 +20,12 @@ Written by Claude (AI), 2026-12-23. The contract between the Tomradery plugin, w
   "project": "RAD",
   "at": "2026-12-23T06:30:00Z",
   "stations": [
-    { "id": "build", "label": "Build", "count": 3, "blocked": 1, "oldestSince": "2026-12-23T05:10:00Z" }
+    { "id": "build", "label": "Build", "count": 3, "blocked": 1, "oldestSince": "2026-12-23T05:10:00Z" },
+    { "id": "desk", "label": "Decision desk", "count": 2, "blocked": 0, "oldestSince": "2026-12-23T04:00:00Z" },
+    { "id": "intake", "label": "Intake", "count": 0, "blocked": 0, "oldestSince": null },
+    { "id": "ready", "label": "Ready", "count": 0, "blocked": 0, "oldestSince": null },
+    { "id": "review", "label": "Review", "count": 0, "blocked": 0, "oldestSince": null },
+    { "id": "ship", "label": "Ship", "count": 0, "blocked": 0, "oldestSince": null }
   ],
   "items": [
     { "key": "RAD-12", "station": "build", "since": "2026-12-23T05:10:00Z", "blocked": false, "needsPerson": false, "worker": "s-1" }
@@ -37,7 +42,7 @@ Written by Claude (AI), 2026-12-23. The contract between the Tomradery plugin, w
 
 ## Stations
 
-All six are always present, even when empty. The table gives their order on the floor; in the file they are sorted by `id`, so a window looks a station up by `id` and never by position.
+All six are always present, even when empty, and a reader refuses a snapshot that leaves one out. The table gives their order on the floor; in the file they are sorted by `id`, so a window looks a station up by `id` and never by position.
 
 | id | Label | Holds |
 |---|---|---|

@@ -45,7 +45,8 @@ func TestFloorStep(t *testing.T) {
 	write := func(at time.Time, item string) {
 		t.Helper()
 		body := `{"v":1,"project":"RAD","at":"` + at.Format(time.RFC3339) + `",` +
-			`"stations":[{"id":"build","count":1}],"items":[{"key":"` + item + `","station":"build"}]}`
+			`"stations":[{"id":"build","count":1},{"id":"desk"},{"id":"intake"},{"id":"ready"},{"id":"review"},{"id":"ship"}],` +
+			`"items":[{"key":"` + item + `","station":"build"}]}`
 		if item == "" {
 			body = "{"
 		}

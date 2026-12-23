@@ -117,12 +117,8 @@ func Render(ctx string, s *Snapshot) render.World {
 			crew++
 		}
 
-		// The station's own count is the real number. One the file leaves out
-		// falls back to what stands there.
-		label, count := p.label, pile
-		if p.id == "desk" && s.Desk != nil {
-			count = s.Desk.Waiting
-		}
+		// The station's own count is the real number.
+		label, count := p.label, 0
 		for _, station := range stations {
 			if station.ID == p.id {
 				label, count = either(station.Label, p.label), station.Count
