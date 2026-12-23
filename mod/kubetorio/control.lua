@@ -31,6 +31,14 @@ local ALERT_CLEANUP_INTERVAL = 30
 local BELT_ITEM_CAP = 8
 local BELT_ITEM_INTERVAL = 2
 
+-- Zone captions. Factorio cannot measure text, so these are upper bounds in
+-- tiles per character at scale 1, taken from the default 14 px font (one em is
+-- 14/32 tile). Raise them if a caption ever draws wider than its zone.
+local CAPTION_DEFAULT_SIZE = 5
+local CAPTION_CHAR_WIDTH = 0.31
+local CAPTION_WIDE_CHAR_WIDTH = 0.44
+local CAPTION_COLOR = { r = 1, g = 1, b = 1, a = 1 }
+
 -- Link style names are intentionally open: an unknown style keeps the
 -- caller's string for the oracle but renders with the default line. This
 -- keeps new bridge-side styles from breaking an older mod.
@@ -683,7 +691,7 @@ local function destroy_render(id)
   end
 end
 
-local function update_text_object(surface, id, text, target, color, scale)
+local function update_text_object(surface, id, text, target, color, scale, vertical_alignment)
   local object = render_object(id)
   if object == nil then
     object = rendering.draw_text({
@@ -693,6 +701,7 @@ local function update_text_object(surface, id, text, target, color, scale)
       color = color,
       scale = scale,
       alignment = "center",
+      vertical_alignment = vertical_alignment,
     })
     return object.id
   end
@@ -933,6 +942,19 @@ local function zone_dump(ctx, id, zone)
     }
   end
 
+  -- Left out, not null, for a zone without a caption.
+  local caption = nil
+  if zone.caption_render_id ~= nil then
+    local object = render_object(zone.caption_render_id)
+    caption = {
+      text = object ~= nil and object.text or "",
+      size = object ~= nil and object.scale or 0,
+      render_id = zone.caption_render_id,
+      valid = object ~= nil,
+      target = zone.caption_target,
+    }
+  end
+
   local map_tag = JSON_NULL
   local tag = zone.map_tag
   if tag ~= nil and tag.valid then
@@ -983,6 +1005,7 @@ local function zone_dump(ctx, id, zone)
     render_ids = zone.render_ids or JSON_NULL,
     tiles = tiles,
     nameplate = nameplate,
+    caption = caption,
     map_tag = map_tag,
     chunks = chunks,
   }
@@ -1117,6 +1140,49 @@ local function update_zone_nameplate(surface, zone)
   zone.render_ids.nameplate = zone.nameplate_render_id
 end
 
+-- Cut text so it draws no wider than max_width tiles, on whole UTF-8
+-- characters, ending in an ellipsis when anything was dropped.
+local function fit_caption(text, size, max_width)
+  local wide = CAPTION_WIDE_CHAR_WIDTH * size
+  local width = 0
+  local keep = 0 -- bytes that still leave room for the ellipsis
+  for start, char in text:gmatch("()([%z\1-\127\194-\244][\128-\191]*)") do
+    local is_wide = #char > 1 or char:find("[mwMW@]") ~= nil
+    width = width + (is_wide and wide or CAPTION_CHAR_WIDTH * size)
+    if width > max_width then
+      return keep > 0 and text:sub(1, keep) .. "…" or ""
+    end
+    if width + wide <= max_width then
+      keep = start + #char - 1
+    end
+  end
+  return text
+end
+
+-- The caption sits above the nameplate and stays within the zone's own width,
+-- so it cannot reach a neighbour.
+local function update_zone_caption(surface, zone, caption, size)
+  if caption == "" then
+    destroy_render(zone.caption_render_id)
+    zone.caption_render_id = nil
+    zone.caption_target = nil
+    return
+  end
+  zone.caption_target = {
+    x = zone.rect.x + zone.rect.w / 2,
+    y = zone.rect.y - 1,
+  }
+  zone.caption_render_id = update_text_object(
+    surface,
+    zone.caption_render_id,
+    fit_caption(caption, size, zone.rect.w),
+    zone.caption_target,
+    CAPTION_COLOR,
+    size,
+    "bottom"
+  )
+end
+
 local function update_zone_map_tag(surface, zone)
   local label = zone.label ~= nil and zone.label ~= "" and zone.label or zone.id
   local position = {
@@ -1161,6 +1227,7 @@ local function remove_zone(ctx, id)
     paint_rect(surface, zone.painted_rect, true)
   end
   destroy_render(zone.nameplate_render_id)
+  destroy_render(zone.caption_render_id)
   if zone.map_tag ~= nil and zone.map_tag.valid then
     zone.map_tag.destroy()
   end
@@ -1204,6 +1271,11 @@ local function handle_zone_upsert(op)
   local label = string_field(op.label, "", "label")
   local tint = normalise_tint(op.tint)
   local flags = string_array(op.flags, "flags")
+  local caption = string_field(op.caption, "", "caption")
+  local caption_size = op.caption_size or CAPTION_DEFAULT_SIZE
+  if not finite_number(caption_size) or caption_size <= 0 then
+    error("caption_size must be a positive number")
+  end
 
   local surface = ensure_surface(ctx, nil)
   local zone_map = storage.zones[ctx]
@@ -1232,6 +1304,7 @@ local function handle_zone_upsert(op)
   prepare_zone_chunks(surface, zone)
   paint_zone(surface, zone)
   update_zone_nameplate(surface, zone)
+  update_zone_caption(surface, zone, caption, caption_size)
   update_zone_map_tag(surface, zone)
   return true
 end

@@ -188,6 +188,16 @@ type Nameplate struct {
 	Target   *Position `json:"target"`
 }
 
+// ZoneCaption is a zone's large text object. Text is what is drawn, after any
+// shortening.
+type ZoneCaption struct {
+	Text     string    `json:"text"`
+	Size     float64   `json:"size"`
+	RenderID uint64    `json:"render_id"`
+	Valid    bool      `json:"valid"`
+	Target   *Position `json:"target"`
+}
+
 // MapTag is a zone's chart tag.
 type MapTag struct {
 	Text      string    `json:"text"`
@@ -220,6 +230,7 @@ type Zone struct {
 	Surface   string         `json:"surface,omitempty"`
 	Tiles     *ZoneTiles     `json:"tiles,omitempty"`
 	Nameplate *Nameplate     `json:"nameplate,omitempty"`
+	Caption   *ZoneCaption   `json:"caption,omitempty"`
 	MapTag    *MapTag        `json:"map_tag,omitempty"`
 	RenderIDs *ZoneRenderIDs `json:"render_ids,omitempty"`
 	Chunks    *ChunkStatus   `json:"chunks,omitempty"`
