@@ -118,13 +118,21 @@ func TestHeadlessRAD55ZoneCaption(t *testing.T) {
 		assertCaption(upsert(), want, 5)
 	}
 
+	// With no room for a character beside it, the ellipsis stands alone.
+	zone.Caption, zone.CaptionSize = "ABC", 50
+	assertCaption(upsert(), "…", 50)
+
 	// A bad size is reported and leaves the caption alone.
-	zone.CaptionSize = -1
-	seq++
-	reply := kub38ApplyOps(t, server, seq, zone)
-	if reply.Applied != 0 || len(reply.Errors) != 1 || !strings.Contains(reply.Errors[0].Message, "caption_size") {
-		t.Fatalf("bad caption_size reply = %+v", reply)
+	for _, size := range []any{-1, 0, false, "big"} {
+		seq++
+		bad := kub38ZoneMap(kubeContext, zone.ID, "Build", 64, 32, 32, 24)
+		bad["caption"], bad["caption_size"] = "BAD", size
+		reply := kub38ExecuteApply(t, server, kub38RawEnvelope(t, 1, seq, []map[string]any{bad}))
+		if reply.Applied != 0 || len(reply.Errors) != 1 || !strings.Contains(reply.Errors[0].Message, "caption_size") {
+			t.Fatalf("caption_size %v reply = %+v", size, reply)
+		}
 	}
+	assertCaption(kub38DumpSnapshot(t, server, kubeContext).Zones[zone.ID], "…", 50)
 	if got := texts(); got != before+1 {
 		t.Fatalf("text objects after a bad size = %d, want %d", got, before+1)
 	}

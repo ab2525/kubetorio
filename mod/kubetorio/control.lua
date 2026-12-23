@@ -1150,7 +1150,7 @@ local function fit_caption(text, size, max_width)
     local is_wide = #char > 1 or char:find("[mwMW@]") ~= nil
     width = width + (is_wide and wide or CAPTION_CHAR_WIDTH * size)
     if width > max_width then
-      return keep > 0 and text:sub(1, keep) .. "…" or ""
+      return wide <= max_width and text:sub(1, keep) .. "…" or ""
     end
     if width + wide <= max_width then
       keep = start + #char - 1
@@ -1272,7 +1272,10 @@ local function handle_zone_upsert(op)
   local tint = normalise_tint(op.tint)
   local flags = string_array(op.flags, "flags")
   local caption = string_field(op.caption, "", "caption")
-  local caption_size = op.caption_size or CAPTION_DEFAULT_SIZE
+  local caption_size = op.caption_size
+  if caption_size == nil then
+    caption_size = CAPTION_DEFAULT_SIZE
+  end
   if not finite_number(caption_size) or caption_size <= 0 then
     error("caption_size must be a positive number")
   end
