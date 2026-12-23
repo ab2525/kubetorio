@@ -55,7 +55,7 @@ type Worker struct {
 	Station string    `json:"station"`
 	Engine  string    `json:"engine"`
 	State   string    `json:"state"`
-	Item    string    `json:"item"`
+	Item    string    `json:"item"` // empty when it has no ticket on the floor
 	Since   time.Time `json:"since"`
 }
 

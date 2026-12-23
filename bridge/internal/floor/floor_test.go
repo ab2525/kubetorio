@@ -50,7 +50,7 @@ func TestDecodeAccepts(t *testing.T) {
 	tests := map[string]string{
 		"unknown fields": `{"v":1,"at":"2026-12-23T06:30:00Z","new":{"a":[1]},"stations":[{"id":"build","new":1}],"items":[]}`,
 		"nulls and empty lists": `{"v":1,"at":"2026-12-23T06:30:00Z","stations":[{"id":"build","oldestSince":null}],` +
-			`"items":[{"key":"RAD-1","station":"build","worker":null}],"workers":[],"flows":[],"desk":null}`,
+			`"items":[{"key":"RAD-1","station":"build","worker":null}],"workers":[{"id":"s-1","station":"build","item":null}],"flows":[],"desk":null}`,
 	}
 	for name, input := range tests {
 		t.Run(name, func(t *testing.T) {
