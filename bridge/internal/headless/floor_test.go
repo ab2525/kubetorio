@@ -3,19 +3,43 @@ package headless
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ab2525/kubetorio/bridge/internal/fixture"
 	"github.com/ab2525/kubetorio/bridge/internal/floor"
 	"github.com/ab2525/kubetorio/bridge/internal/oracle"
+	"github.com/ab2525/kubetorio/bridge/internal/world"
 )
 
-// TestHeadlessRAD54Floor runs the bridge from a snapshot file through a stale,
-// a fresh and a broken file, and through a Factorio that lost its world.
+// opsHook makes the mod list the ops it was sent, so a test can tell that
+// nothing else arrived. /kt-test-ops returns the list and clears it.
+const opsHook = `
+do
+  local seen = {}
+  for name, handler in pairs(op_handlers) do
+    op_handlers[name] = function(op)
+      seen[#seen + 1] = name .. " " .. (op.key or op.id or op.ctx)
+      return handler(op)
+    end
+  end
+  commands.add_command("kt-test-ops", "", function()
+    rcon.print(table.concat(seen, "\n"))
+    seen = {}
+  end)
+end
+`
+
+// TestHeadlessRAD54Floor proves the whole path from the snapshot file through
+// the bridge and the mod to the world: the contract's example, one moved
+// ticket, a file that goes stale, a broken one, and a restarted Factorio.
 func TestHeadlessRAD54Floor(t *testing.T) {
 	if testing.Short() {
 		t.Skip("headless integration test skipped in short mode")
@@ -32,8 +56,13 @@ func TestHeadlessRAD54Floor(t *testing.T) {
 	binary := kub42BridgeBinary(t, root)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
 	defer cancel()
+	hook := filepath.Join(t.TempDir(), "ops.lua")
+	if err := os.WriteFile(hook, []byte(opsHook), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	server, err := Start(ctx, Options{
 		ModZip:         filepath.Join(root, "dist", "kubetorio_"+modVersion(t, root)+".zip"),
+		TestHookFile:   hook,
 		StartupTimeout: 90 * time.Second,
 	})
 	if err != nil {
@@ -51,8 +80,21 @@ func TestHeadlessRAD54Floor(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	edit := func(content, old, new string) string {
+		t.Helper()
+		if strings.Count(content, old) != 1 {
+			t.Fatalf("want %q once in:\n%s", old, content)
+		}
+		return strings.Replace(content, old, new, 1)
+	}
+	writtenAt := func(content string, at time.Time) string {
+		t.Helper()
+		return edit(content, "2026-12-23T06:30:00Z", at.UTC().Format(time.RFC3339))
+	}
+	moved := edit(edit(string(example), `"RAD-12", "station": "build"`, `"RAD-12", "station": "review"`), `"count": 3`, `"count": 2`)
 	// An hour ahead stays fresh for the whole test.
-	fresh := strings.Replace(string(example), "2026-12-23T06:30:00Z", time.Now().Add(time.Hour).UTC().Format(time.RFC3339), 1)
+	later := time.Now().Add(time.Hour)
+	fresh, movedFresh := writtenAt(string(example), later), writtenAt(moved, later)
 
 	replace(string(example))
 	var output bytes.Buffer
@@ -72,38 +114,115 @@ func TestHeadlessRAD54Floor(t *testing.T) {
 		}
 	})
 
-	// shows waits until the game shows ticket at build, marked old or not.
-	shows := func(ticket string, old bool) oracle.Snapshot {
+	// shows waits until the game shows exactly the floor in content: every
+	// station, item, worker and belt load, marked old or not.
+	shows := func(content string, old bool) oracle.Snapshot {
 		t.Helper()
-		var got oracle.Snapshot
-		var err error
-		for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
-			if got, err = server.Dump(floor.Ctx); err != nil || got.Surface == nil || len(got.Zones) != 6 {
-				continue
+		snapshot, err := floor.Decode(strings.NewReader(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+		drawn := floor.Render(floor.Ctx, snapshot)
+		if old {
+			floor.MarkOld(&drawn, snapshot.At)
+		}
+		want, err := fixture.World{Ctx: drawn.Ctx, Label: drawn.Label, Zones: drawn.Zones, Entities: drawn.Entities}.ExpectedSnapshot()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, load := range drawn.Loads {
+			belt := want.Entities[load.Key]
+			belt.Items = load.Items
+			want.Entities[load.Key] = belt
+		}
+
+		compare := func(got oracle.Snapshot) error {
+			// Everything must belong to the generation the world is at.
+			want.Generation = got.Generation
+			for key, entity := range want.Entities {
+				entity.Gen = got.Generation
+				want.Entities[key] = entity
 			}
-			caption := got.Zones["station/build"].Caption
-			if got.Entities["item/build/000"].Label == ticket &&
-				strings.Contains(got.Surface.Label, "OLD PICTURE") == old && (caption != nil) == old &&
-				(!old || strings.HasPrefix(caption.Text, "OLD since ") && strings.HasSuffix(caption.Text, " UTC")) {
-				return got
+			for id, zone := range want.Zones {
+				zone.Gen = got.Generation
+				want.Zones[id] = zone
+			}
+			if got.Surface == nil || got.Surface.Label != drawn.Label {
+				return fmt.Errorf("surface = %+v, want label %q", got.Surface, drawn.Label)
+			}
+			for _, zone := range drawn.Zones {
+				caption := ""
+				if c := got.Zones[zone.ID].Caption; c != nil {
+					caption = c.Text
+				}
+				if caption != zone.Caption {
+					return fmt.Errorf("%s caption = %q, want %q", zone.ID, caption, zone.Caption)
+				}
+			}
+			return oracle.Compare(got, want)
+		}
+		for end := time.Now().Add(60 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Millisecond) {
+			var got oracle.Snapshot
+			if got, err = server.Dump(floor.Ctx); err == nil {
+				if err = compare(got); err == nil {
+					return got
+				}
 			}
 		}
-		t.Fatalf("the floor never showed %s, old %v: %v, surface %+v, build %+v",
-			ticket, old, err, got.Surface, got.Zones["station/build"])
-		return got
+		t.Fatalf("the floor never showed the file, old %v: %v", old, err)
+		return oracle.Snapshot{}
+	}
+	// arrived lists the ops the mod was sent since the last call.
+	arrived := func() []string {
+		t.Helper()
+		out, err := server.Execute("/kt-test-ops")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return strings.Split(strings.TrimSpace(out), "\n")
 	}
 
-	entities := len(shows("RAD-12", true).Entities) // the example is long past
-	replace(fresh)
-	shows("RAD-12", false)
-	replace(strings.ReplaceAll(fresh, "RAD-12", "RAD-13"))
-	shows("RAD-13", false)
-	replace("{")
-	if got := len(shows("RAD-13", true).Entities); got != entities {
-		t.Fatalf("a broken file left %d entities, want %d", got, entities)
+	// The example is long past, so it shows as old. Spell out what the contract
+	// says is on it, apart from what the renderer makes of it.
+	got := shows(string(example), true)
+	riding := 0
+	for key, entity := range got.Entities {
+		if strings.HasPrefix(key, "belt/ready-build/") {
+			riding += len(entity.Items)
+		}
+	}
+	if len(got.Zones) != 6 || got.Zones["station/build"].Label != "Build: 3" ||
+		got.Entities["item/build/000"].Label != "RAD-12" ||
+		got.Entities["worker/build/00"].Label != "claude-code working on RAD-12" || riding != 7 {
+		t.Fatalf("the example is not on the floor: %d belt items, zones %+v", riding, got.Zones)
 	}
 	replace(fresh)
-	shows("RAD-12", false)
+	shows(fresh, false)
+
+	// One ticket moves from build to review, and nothing else is sent.
+	arrived()
+	replace(movedFresh)
+	shows(movedFresh, false)
+	want := []string{
+		"zone.upsert station/build", "zone.upsert station/review",
+		"ent.upsert item/review/000", "ent.remove item/build/000",
+	}
+	if got := arrived(); !slices.Equal(got, want) {
+		t.Fatalf("one moved ticket sent %q, want %q", got, want)
+	}
+
+	// The writer stops: the same file turns old while it lies there.
+	aging := writtenAt(moved, time.Now().Add(20*time.Second-floor.StaleAfter))
+	replace(aging)
+	shows(aging, false)
+	shows(aging, true)
+	replace(movedFresh)
+	shows(movedFresh, false)
+
+	replace("{")
+	shows(movedFresh, true)
+	replace(movedFresh)
+	shows(movedFresh, false)
 
 	// Kill, not stop: Factorio does not save, and comes back with no floor.
 	for _, action := range []string{"kill", "start"} {
@@ -116,7 +235,64 @@ func TestHeadlessRAD54Floor(t *testing.T) {
 	if err := server.client.Reconnect(reconnectCtx); err != nil {
 		t.Fatal(err)
 	}
-	if got := len(shows("RAD-12", false).Entities); got != entities {
-		t.Fatalf("after a restart %d entities, want %d", got, entities)
+	shows(movedFresh, false)
+
+	timeFloorUpdate(t, ctx, server)
+}
+
+// timeFloorUpdate logs how long one update of a floor with 500 items takes,
+// from reading the file to the mod's last reply. The numbers on record are in
+// docs/DECISIONS.md. It sets no limit: a shared runner's speed is not ours.
+func timeFloorUpdate(t *testing.T, ctx context.Context, server *Server) {
+	t.Helper()
+	now := time.Now().UTC()
+	stations := []string{"intake", "ready", "build", "review", "ship"}
+	var items []map[string]any
+	for n := 0; n < 500; n++ {
+		items = append(items, map[string]any{
+			"key": fmt.Sprintf("RAD-%d", n), "station": stations[n%len(stations)], "since": now.Add(time.Duration(n-500) * time.Minute),
+		})
 	}
+	// A station the file leaves out counts what stands there.
+	snapshot := map[string]any{
+		"v": floor.Version, "project": "RAD", "at": now, "items": items,
+		"stations": []map[string]any{{"id": "desk", "count": 0}},
+	}
+
+	const kubeContext = "floor-500"
+	path := filepath.Join(t.TempDir(), "floor.json")
+	reconciler := world.New(world.WithStatusDebounce(0))
+	update := func(name string) {
+		t.Helper()
+		content, err := json.Marshal(snapshot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		// The same calls as the bridge's step.
+		start := time.Now()
+		loaded, err := floor.Load(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := reconciler.Plan(floor.Render(kubeContext, loaded))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := reconciler.Apply(ctx, server, plan)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("500 items, %s: %v, %d ops in %d commands", name, time.Since(start).Round(time.Millisecond), result.Applied, result.Commands)
+	}
+
+	update("whole floor")
+	// The newest at build leaves one slot; the oldest moves the whole pile up.
+	items[497]["station"], items[497]["since"] = "ship", now
+	update("newest ticket moved")
+	items[2]["station"], items[2]["since"] = "ship", now
+	update("oldest ticket moved")
+	update("nothing changed")
 }
