@@ -2,7 +2,8 @@ import { MAX_FINDINGS, MAX_REVIEW_CHARS } from "./review-output.mjs";
 
 const SECTIONS = ["Must fix", "Should fix", "Nice to have"];
 const PREAMBLE = "What this change does:";
-const REFERENCE = /`([^`\n]+?:L(\d+)(?:-L?(\d+))?)`/;
+const REFERENCE = /`([^`\n]+?):L(\d+)(?:-L?(\d+))?`/;
+const PLAIN_REFERENCE = /([^\s`()]+):L(\d+)(?:-L?(\d+))?/;
 
 function sectionName(line) {
   const heading = line.match(/^#{1,6}\s*(Must fix|Should fix|Nice to have)\s*:?\s*$/i);
@@ -18,10 +19,10 @@ function findingTitle(firstLine) {
 
 function findingReference(lines) {
   for (const line of lines) {
-    const match = line.match(REFERENCE);
+    const match = line.match(REFERENCE) ?? line.match(PLAIN_REFERENCE);
     if (!match) continue;
     return {
-      path: match[1].slice(0, match[1].lastIndexOf(":L")),
+      path: match[1],
       start: Number(match[2]),
       end: Number(match[3] || match[2]),
     };
@@ -191,8 +192,8 @@ function uniqueNotes(notes) {
   )].slice(0, 8);
 }
 
-function mergedPreamble(parsed, hardLimited) {
-  if (parsed.length === 1 && !hardLimited) {
+function mergedPreamble(parsed, partial) {
+  if (parsed.length === 1 && !partial) {
     const text = parsed[0].preamble || "The change was reviewed.";
     return `${PREAMBLE} ${text}`;
   }
@@ -203,13 +204,13 @@ function mergedPreamble(parsed, hardLimited) {
   const summary = clauses.length > 0
     ? clauses.join("; ")
     : "The change was reviewed in deterministic chunks";
-  return hardLimited
+  return partial
     ? `${PREAMBLE} ${summary}. Results are merged from ${parsed.length} reviewed chunk(s); see Not checked for coverage limits.`
     : `${PREAMBLE} ${summary}. The review was split into ${parsed.length} deterministic chunks; results are merged below.`;
 }
 
-function mergedChecked(parsed, hardLimited) {
-  if (hardLimited) {
+function mergedChecked(parsed, partial) {
+  if (partial) {
     return "Looks good. Ship. Checked the reviewed portions of the change; see Not checked for what was not reviewed.";
   }
   const checked = parsed
@@ -253,6 +254,10 @@ export function aggregateReviewTexts(reviews, { notes = [], hardLimited = false 
     }
   }
 
+  // Notes say what was not reviewed, so the merged text must not repeat a
+  // chunk's own claim that it checked the complete diff.
+  const partial = hardLimited || notes.length > 0;
+
   const deduped = dedupeFindings(parsed);
   if (!deduped.ok) return deduped;
   const findings = deduped.findings;
@@ -265,7 +270,7 @@ export function aggregateReviewTexts(reviews, { notes = [], hardLimited = false 
 
   // A single reviewed chunk is already contract-valid; preserve its summary,
   // checked text and findings unless a hard-limit note must be added.
-  if (parsed.length === 1 && notes.length === 0 && !hardLimited) {
+  if (parsed.length === 1 && !partial) {
     return { ok: true, text: parsed[0].text };
   }
 
@@ -276,7 +281,7 @@ export function aggregateReviewTexts(reviews, { notes = [], hardLimited = false 
 
   const render = (selected) => {
     const omitted = ordered.length - selected.length;
-    const output = [mergedPreamble(parsed, hardLimited)];
+    const output = [mergedPreamble(parsed, partial)];
     if (selected.length > 0) {
       let number = 0;
       for (const section of SECTIONS) {
@@ -297,7 +302,7 @@ export function aggregateReviewTexts(reviews, { notes = [], hardLimited = false 
           : `Verdict: fix 1 and ${Math.min(2, number)} first.`,
       );
     } else {
-      output.push(mergedChecked(parsed, hardLimited));
+      output.push(mergedChecked(parsed, partial));
     }
 
     const notChecked = uniqueNotes([

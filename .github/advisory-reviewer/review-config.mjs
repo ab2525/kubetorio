@@ -299,6 +299,9 @@ function sectionFiles(section) {
   if (added) return [added];
   const deleted = headerPath(head, "---");
   if (deleted) return [deleted];
+  // A pure rename or copy has no ---/+++ lines, and these paths no a/ or b/.
+  const moved = head.match(/^(?:rename|copy) to (.*)$/m);
+  if (moved) return [displayPath(unquoteGitPath(moved[1]))];
 
   const quoted = head.match(
     /^diff --git ("(?:\\.|[^"\\])*") ("(?:\\.|[^"\\])*")$/m,

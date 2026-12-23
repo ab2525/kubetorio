@@ -188,6 +188,33 @@ test("sanitizeReviewText rejects findings without line references", () => {
   assert.equal(result.reason, "malformed");
 });
 
+test("parsePiJson rejects JSON lines that are not events", () => {
+  for (const line of ["null", "[]", "1"]) {
+    const parsed = parsePiJson(`${line}\n${piStream(noFindings)}`);
+    assert.equal(parsed.reason, "malformed", line);
+  }
+});
+
+test("sanitizeReviewText rejects a must-fix finding with a ship verdict", () => {
+  const ship = findings.replace("Verdict: fix 1 first.", "Verdict: Ship.");
+  assert.equal(sanitizeReviewText(ship).reason, "malformed");
+  assert.equal(sanitizeReviewText(ship.replace("Must fix", "Nice to have")).ok, true);
+});
+
+test("sanitizeReviewText needs a clean review to say what was checked", () => {
+  const [preamble] = noFindings.split("\n");
+  for (const rest of ["Verdict: Ship.", "Not checked: the tests."]) {
+    const result = sanitizeReviewText(`${preamble}\nLooks good. Ship.\n${rest}`);
+    assert.equal(result.reason, "malformed", rest);
+  }
+});
+
+test("sanitizeReviewText strips C1 controls and lone carriage returns", () => {
+  const result = sanitizeReviewText(`${noFindings}\u009b2J\rhidden`);
+  assert.equal(result.ok, true);
+  assert.doesNotMatch(result.text, /[\r\x80-\x9f]/);
+});
+
 test("sanitizeReviewText rejects an accidental infrastructure finding", () => {
   const result = sanitizeReviewText("AWS timed out, so this PR must fix its credentials.");
   assert.equal(result.ok, false);
