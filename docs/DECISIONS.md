@@ -4,6 +4,24 @@ Resolved **VERIFY** items, version pins and changed decisions (spec §11). The
 cross-cutting architecture choices live in [decisions/](decisions/); this log
 keeps the implementation-level answers beside the code.
 
+## 2026-12-23 — RAD-56: the live floor is tested on every pull request, and an update is fast
+
+- **Where it runs.** `TestHeadlessRAD54Floor` covers the whole path from the
+  snapshot file to `/kt-dump`. It takes about 35 s, most of it waiting for a
+  snapshot to turn 60 seconds old, so it stays in the `headless-hello` job.
+- **One update with 500 items**, from reading the file to the mod's last reply,
+  on an Apple Silicon Mac with the amd64 image emulated:
+
+  | Update | Ops | Time |
+  |---|---|---|
+  | Whole floor, new surface | 701 | 429–489 ms |
+  | Newest ticket of a pile moves | 3 | 14 ms |
+  | Oldest ticket of a 100-item pile moves | 101 | 48 ms |
+  | Nothing changed | 0 | 3 ms |
+
+  The bridge reads the file once a second, so a change shows up to a second
+  later than that. The test logs these numbers on every run and sets no limit.
+
 ## 2026-12-23 — RAD-53: the factory floor has fixed plots, and worlds carry belt loads
 
 - **Fixed plots.** `floor.Render` gives every station a constant rectangle and
